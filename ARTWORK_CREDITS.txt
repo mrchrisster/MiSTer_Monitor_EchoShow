@@ -11,8 +11,11 @@ The original notice is preserved in res/raw/carbon_notice.txt.
 https://creativecommons.org/licenses/by-nc-sa/2.0/
 https://creativecommons.org/licenses/by-nc-sa/4.0/
 
-Changes: SVG logos converted to white transparent PNGs, scaled to fit
-within 600 x 180 pixels. Modified PNG artwork is distributed under
+Changes: SVG logos rendered to transparent PNGs in their original colours
+(since 0.1.9; earlier versions used white conversions), trimmed and scaled to fit
+within 600 x 180 pixels. The Neo Geo CD logo stays a white conversion because its
+dark lettering does not read on the app's dark background. The MS-DOS logo
+(system_dos.png) is RetroPie es-theme-carbon pc/art/system.svg. Modified PNG artwork is distributed under
 CC BY-NC-SA 4.0, retaining Attribution, NonCommercial and ShareAlike.
 These assets are separate from the Android client's MIT source license.
 Do not distribute the bundled logo artwork commercially under these terms.
@@ -48,3 +51,8 @@ this credit does not establish a separate artwork license from its owner.
 MiSTer FPGA logo (mister_logo.png, shown while the MiSTer is in its menu): unmodified logo.png from
 https://github.com/MiSTer-devel/Main_MiSTer (repository licensed GPL-3.0). The MiSTer name and logo
 belong to the MiSTer project; no endorsement is implied.
+
+Games with no details in the packs (DOS games, computers, some console games) may show
+the lead paragraph of their English Wikipedia article, fetched at run time and marked
+"(Wikipedia)". That text is by Wikipedia contributors under CC BY-SA 4.0
+(https://creativecommons.org/licenses/by-sa/4.0/); the app does not bundle it.

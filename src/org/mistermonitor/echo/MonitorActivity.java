@@ -272,7 +272,7 @@ public class MonitorActivity extends Activity {
                     }
                     core = nextCore;
                     rawGame = nextGame;
-                    game = nextGame.isEmpty() ? "Choose a game on your MiSTer" : ClientPolicy.cleanTitle(nextGame);
+                    game = nextGame.isEmpty() ? "Choose a game on your MiSTer" : ClientPolicy.cleanTitle(ClientPolicy.withoutListNumber(nextGame, gamePath));
                     if (game.isEmpty()) game = nextGame;
                     artwork = null;
                     gameMetadata = null;
@@ -350,7 +350,7 @@ public class MonitorActivity extends Activity {
         if (!online || artworkBusy || rawGame.isEmpty()) return;
         if (!force && (artwork != null || SystemClock.elapsedRealtime() < nextArtworkAt)) return;
         final String wanted = identity, base = server;
-        final String requestedGame = rawGame, requestedPath = gamePath;
+        final String requestedGame = ClientPolicy.withoutListNumber(rawGame, gamePath), requestedPath = gamePath;
         final String librarySystem = systemName.isEmpty() ? core : systemName;
         final JSONObject rom = romDetails != null && gamePath.equals(romDetails.optString("path", gamePath)) ? romDetails : null;
         final String[] ssLogin = {prefs.getString("ss_devid", ""), prefs.getString("ss_devpassword", ""),
@@ -375,6 +375,11 @@ public class MonitorActivity extends Activity {
                     }
                 }
             } catch (Exception unavailable) { /* Local artwork still works without Internet or a published pack. */ }
+            // No pack details (DOS, computers, games the packs lack): the game's Wikipedia article, if it has one.
+            if (metadata == null && !requestedGame.trim().toLowerCase(java.util.Locale.ROOT).startsWith("demo:")) {
+                try { metadata = wikiDetails(ClientPolicy.cleanTitle(requestedGame), epoch); }
+                catch (Exception unavailable) { /* Details are optional. */ }
+            }
             File cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\n" + style));
             try {
                 if (!force && cache.exists()) {
@@ -383,7 +388,7 @@ public class MonitorActivity extends Activity {
                 }
                 if (image == null) {
                     byte[] bytes = null;
-                    if (metadata != null) {
+                    if (metadata != null && !metadata.key.isEmpty()) { // Wikipedia details carry no pack cover
                         try { bytes = get(PackCatalog.coverUrl(catalogSystem, style, metadata.key), 8000, MAX_IMAGE_BYTES); }
                         catch (IOException unavailable) {}
                     }
@@ -403,6 +408,26 @@ public class MonitorActivity extends Activity {
                                 if (!force && cache.exists()) image = decode(cache);
                                 message = "Cover from another source";
                                 java.util.List<String> libretro = ClientPolicy.libretroCoverUrls(extra, requestedPath);
+                                String repo = ClientPolicy.libretroRepo(extra);
+                                if (image == null && ClientPolicy.libretroNeedsTitleIndex(repo)) {
+                                    // DOS thumbnails use free-form titles: match the game and file names against the list.
+                                    try {
+                                        java.util.List<String> titles = libretroTitles(repo, epoch);
+                                        String stem = requestedPath.replace('\\', '/');
+                                        stem = stem.substring(stem.lastIndexOf('/') + 1).replaceFirst("\\.[^.]+$", "");
+                                        java.util.List<String> found = new java.util.ArrayList<>();
+                                        for (String name : new String[]{requestedGame, stem}) {
+                                            String title = ClientPolicy.bestLibretroTitle(titles, name);
+                                            String url = title == null ? null : ClientPolicy.libretroCoverUrl(extra, "/" + title + ".x");
+                                            if (url != null && !found.contains(url)) found.add(url);
+                                        }
+                                        java.util.List<String> extras = new java.util.ArrayList<>(found);
+                                        for (String url : found) extras.add(url.replace("/Named_Boxarts/", "/Named_Titles/"));
+                                        for (String url : found) extras.add(url.replace("/Named_Boxarts/", "/Named_Snaps/"));
+                                        extras.addAll(libretro);
+                                        libretro = extras;
+                                    } catch (IOException unavailable) { /* Fall back to the file-name lookups. */ }
+                                }
                                 if (image == null)
                                     for (String fallback : libretro) {
                                         if (!fallback.contains("/Named_Boxarts/")) continue;
@@ -481,6 +506,42 @@ public class MonitorActivity extends Activity {
         if (!active(epoch)) throw new IOException("Cancelled");
         packCatalog = new PackCatalog(index, info, synopsis);
         packCatalogSystem = system;
+    }
+
+    /** Year, genre, developer and lead paragraph from the game's English Wikipedia article; null when none fits. */
+    private PackCatalog.Game wikiDetails(String title, int epoch) throws Exception {
+        if (title.trim().isEmpty()) return null;
+        org.json.JSONArray hits = new JSONObject(catalogText(ClientPolicy.wikiSearchUrl(title), epoch))
+                .getJSONObject("query").getJSONArray("search");
+        for (int i = 0; i < hits.length(); i++) {
+            String page = hits.getJSONObject(i).optString("title");
+            if (!ClientPolicy.wikiAccepts(title, page, "video game")) continue; // title check before fetching
+            JSONObject summary = new JSONObject(catalogText(ClientPolicy.wikiSummaryUrl(page), epoch));
+            String shortDescription = summary.optString("description");
+            if (!ClientPolicy.wikiAccepts(title, page, shortDescription)) continue;
+            String extract = summary.optString("extract").trim();
+            if (extract.isEmpty()) continue;
+            return PackCatalog.Game.of(page, ClientPolicy.wikiYear(shortDescription), ClientPolicy.wikiGenre(extract),
+                    ClientPolicy.wikiDeveloper(extract), extract + " (Wikipedia)");
+        }
+        return null;
+    }
+
+    private final java.util.Map<String, java.util.List<String>> libretroTitleCache = new java.util.HashMap<>();
+
+    /** Box-art titles of a libretro-thumbnails repository, from the GitHub tree API; cached for a week. */
+    private java.util.List<String> libretroTitles(String repo, int epoch) throws IOException {
+        synchronized (libretroTitleCache) {
+            java.util.List<String> known = libretroTitleCache.get(repo);
+            if (known != null) return known;
+        }
+        String api = "https://api.github.com/repos/libretro-thumbnails/" + repo + "/git/trees/";
+        String sha = ClientPolicy.gitTreeSha(catalogText(api + "master", epoch), "Named_Boxarts");
+        if (sha.isEmpty()) throw new IOException("No box-art folder");
+        java.util.List<String> titles = ClientPolicy.gitTreeImages(catalogText(api + sha, epoch));
+        if (titles.isEmpty()) throw new IOException("Empty box-art list");
+        synchronized (libretroTitleCache) { libretroTitleCache.put(repo, titles); }
+        return titles;
     }
 
     private String catalogText(String url, int epoch) throws IOException {
@@ -578,7 +639,7 @@ public class MonitorActivity extends Activity {
             c.setReadTimeout(timeout);
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
-            c.setRequestProperty("User-Agent", "MiSTerMonitorAndroid/" + VERSION);
+            c.setRequestProperty("User-Agent", "MiSTerMonitorAndroid/" + VERSION + " (+https://github.com/mrchrisster/MiSTer_Monitor_EchoShow)");
             int code = c.getResponseCode();
             if (code != 200) throw new HttpFailure(code);
             if (c.getContentLengthLong() > limit) throw new IOException("Response too large");
@@ -1105,7 +1166,11 @@ public class MonitorActivity extends Activity {
                     text(c, region, textLeft + 11, y + 1, 16, muted, false);
                     y += 46;
                 }
-                wrapped(c, artworkBusy ? "Loading game details…" : "No metadata match in the published pack.", textLeft, y, 911 - textLeft, 19, 27, 3, muted, false);
+                // Systems without a published pack (DOS, computers) have no details to find: say so plainly.
+                boolean packed = !PackCatalog.system(core).isEmpty();
+                String note = artworkBusy ? "Loading game details…"
+                        : packed ? "No metadata match in the published pack." : "No game details for " + core + " yet.";
+                wrapped(c, note, textLeft, y, 911 - textLeft, 19, 27, 3, muted, false);
                 return;
             }
             // Year, genre and developer read as one line under the title, beside the console logo.

@@ -81,11 +81,16 @@ Settings = discovery mode; an unreachable saved address triggers rediscovery aft
 1. chipster6502's published pack on GitHub (`PackCatalog`; also year/genre/developer/description).
 2. The MiSTer's installed artwork, `GET /media/artwork`.
 3. libretro-thumbnails `Named_Boxarts`, named after the ROM file (`ClientPolicy.libretroCoverUrl`; ~40 systems, not arcade).
+   DOS (ao486) names are free-form titles: the app fetches the repo's `Named_Boxarts` list via the GitHub
+   tree API (cached a week) and matches the MGL name with `ClientPolicy.bestLibretroTitle` (317/356 on the owner's set).
 4. ScreenScraper, only when all four Settings fields are filled (dev ID/password + user account):
    `jeuInfos` with the snapshot's `rom_details` (crc32/md5/sha1/size, `ss_romnom`), then `jeuRecherche`
    on `search_name`, accepted only when a returned name matches (`ClientPolicy.sameTitle`); never for
    `container_image`. System IDs follow Skyscraper's `platforms_idmap.csv`.
 5. Otherwise a tinted system plate, showing the bundled system logo when there is one.
+
+Game details: the pack's gameinfo/synopsis; when the pack has none, the game's English Wikipedia
+article (search + REST summary, accepted by `ClientPolicy.wikiAccepts`, shown with "(Wikipedia)", CC BY-SA).
 
 ## Behaviour to preserve
 

@@ -89,6 +89,46 @@ public final class ClientPolicyTest {
         check(ClientPolicy.discoveryAddress("MMON_SERVER_V2:8081", "192.168.1.25") == null, "Unknown protocol rejected");
         check(ClientPolicy.discoveryAddress("MMON_SERVER_V1:8081/path", "192.168.1.25") == null, "Extra content rejected");
         check(ClientPolicy.discoveryAddress("MMON_SERVER_V1:8081", "999.168.1.25") == null, "Invalid source rejected");
+        check("Shadow Man (USA)".equals(ClientPolicy.withoutListNumber("057 Shadow Man (USA)",
+                "/media/usb0/games/N64/4 Game Series Collections/Best-Of Lists/Top 100 List - GameFAQs.com/057 Shadow Man (USA).z64")), "List rank dropped");
+        check("007 - NightFire (USA)".equals(ClientPolicy.withoutListNumber("007 - NightFire (USA)",
+                "/media/usb0/games/GBA/1 USA - 0-9/007 - NightFire (USA).gba")), "Real number title kept");
+        check("1942".equals(ClientPolicy.withoutListNumber("1942", "/games/Top 10 List/1942.nes")), "Bare number kept");
+        java.util.List<String> dos =java.util.Arrays.asList("Disney's Aladdin", "Ultima IV_ Quest of the Avatar",
+                "Dig, The", "WarCraft_ Orcs and Humans", "Abuse (1996)", "Abuse", "Sid Meier's Civilization (1991)", "Doom II");
+        check("Disney's Aladdin".equals(ClientPolicy.bestLibretroTitle(dos, "Aladdin")), "DOS possessive title");
+        check(ClientPolicy.wikiAccepts("Might and Magic IV - Clouds of Xeen", "Might and Magic IV: Clouds of Xeen", "1992 video game"), "Wiki title with subtitle");
+        check("Might and Magic_ Book 1".equals(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList("Might and Magic_ Book 1", "Might and Magic 2_ Gates to Another World"),
+                "Might and Magic Book One - The Secret of the Inner Sanctum")), "Number word matches digit");
+        check(ClientPolicy.wikiAccepts("Colonization","Sid Meier's Colonization", "1994 video game"), "Wiki possessive credit");
+        check(!ClientPolicy.wikiAccepts("Colonization", "Sid Meier's Civilization", "1991 video game"), "Wiki possessive other game");
+        check(ClientPolicy.wikiAccepts("Elder Scrolls II","The Elder Scrolls II: Daggerfall", "1996 video game"), "Wiki main title");
+        check(!ClientPolicy.wikiAccepts("Legend of Kyrandia - Book 2", "The Legend of Kyrandia", "1992 video game"), "Wiki sequel number required");
+        check(!ClientPolicy.wikiAccepts("Dune", "Dune (novel)", "1965 novel by Frank Herbert"), "Wiki non-game rejected");
+        check(ClientPolicy.wikiAccepts("Dune", "Dune (video game)", "1992 video game"), "Wiki disambiguated title");
+        check("1991".equals(ClientPolicy.wikiYear("1991 video game")) && ClientPolicy.wikiYear("video game").isEmpty(), "Wiki year");
+        String lead = "Gateway to the Savage Frontier is a role-playing video game in the Gold Box series. It was developed by Beyond Software and published in 1991.";
+        check("Role-playing".equals(ClientPolicy.wikiGenre(lead)), "Wiki genre");
+        check("Beyond Software".equals(ClientPolicy.wikiDeveloper(lead)), "Wiki developer");
+        check("Point-and-click adventure".equals(ClientPolicy.wikiGenre("The Legend of Kyrandia is a point-and-click adventure game developed by Westwood Studios and published by Virgin Games.")), "Wiki longest genre");
+        check("Westwood Studios".equals(ClientPolicy.wikiDeveloper("X is a game developed by Westwood Studios and published by Virgin Games.")), "Wiki developer before publisher");
+        check("Ultima IV_ Quest of the Avatar".equals(ClientPolicy.bestLibretroTitle(dos, "Ultima IV")), "DOS subtitle dropped");
+        check("Dig, The".equals(ClientPolicy.bestLibretroTitle(dos, "The Dig")), "DOS article moved");
+        check("WarCraft_ Orcs and Humans".equals(ClientPolicy.bestLibretroTitle(dos, "Warcraft - Orcs and Humans")), "DOS separators");
+        check("Abuse".equals(ClientPolicy.bestLibretroTitle(dos, "abuse")), "DOS untagged preferred");
+        check("Sid Meier's Civilization (1991)".equals(ClientPolicy.bestLibretroTitle(dos, "Civilization")), "DOS tagged owner");
+        check(ClientPolicy.bestLibretroTitle(dos, "Doom") == null, "DOS no loose prefix match");
+        check("Might and Magic 4_ Clouds of Xeen".equals(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList(
+                "Might and Magic 4_ Clouds of Xeen", "Might and Magic 5_ Darkside of Xeen"), "Might and Magic IV - Clouds of Xeen")), "Roman numeral sequel");
+        check("Zork I_ The Great Underground Empire".equals(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList(
+                "Zork I_ The Great Underground Empire", "Zork II"), "Zork I")), "Trailing I kept as a numeral");
+        check("X-COM- UFO Defense".equals(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList("X-COM- UFO Defense"), "X-COM - UFO Defense")), "Leading X stays a letter");
+        check("DOS".equals(ClientPolicy.libretroRepo("PC Dos")) && "dos".equals(ClientPolicy.systemLogo("AO486")), "DOS system mapping");
+        String tree = "{\"tree\":[{\"path\":\"Named_Boxarts\",\"mode\":\"040000\",\"type\":\"tree\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\"},"
+                + "{\"path\":\"Named_Snaps\",\"type\":\"tree\",\"sha\":\"ffffffffffffffffffffffffffffffffffffffff\"}]}";
+        check("0123456789abcdef0123456789abcdef01234567".equals(ClientPolicy.gitTreeSha(tree, "Named_Boxarts")), "Tree folder sha");
+        check(ClientPolicy.gitTreeImages("{\"tree\":[{\"path\":\"Disney's Aladdin.png\"},{\"path\":\"Say \\\"Hi\\\".png\"},{\"path\":\"x.txt\"}]}")
+                .equals(java.util.Arrays.asList("Disney's Aladdin", "Say \"Hi\"")), "Tree image names");
         System.out.println("Passed " + count + " client-policy checks.");
     }
 }

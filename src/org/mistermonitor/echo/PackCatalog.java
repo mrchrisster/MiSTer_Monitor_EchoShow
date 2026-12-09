@@ -12,6 +12,10 @@ public final class PackCatalog {
             genre=ClientPolicy.decodeEntities(row[3]); developer=ClientPolicy.decodeEntities(row[4]);
             this.description=ClientPolicy.decodeEntities(description);
         }
+        /** Details from another source (Wikipedia) for a game outside the packs. */
+        public static Game of(String name,String year,String genre,String developer,String description) {
+            return new Game(new String[]{"",name,year,genre,developer},description);
+        }
     }
     private final Map<String,String> exact = new HashMap<>(), bare = new HashMap<>();
     private final Map<String,Game> games = new HashMap<>();
