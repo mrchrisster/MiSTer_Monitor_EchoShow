@@ -953,12 +953,14 @@ public class MonitorActivity extends Activity {
 
         /** Top edge of the drawn cover (or plate) in the detailed layout; title and console logo align to it. */
         private float coverTop = 34;
+        /** Left edge of the details text column: 451, or further right when a wide cover needs the room. */
+        private float textLeft = 451;
 
         /** Where the console logo sits in the detailed layout; it is always shown, even beside the no-cover plate. */
         private RectF consoleLogoRect() {
             loadSystemLogo();
             // Bottom-right corner, on the row shared with the SAM logo, timer and countdown bar;
-            // its right edge matches the text column (451 + 460).
+            // its right edge matches the text column's right edge (911).
             float right = 911, bottom = 469; // same row as the SAM logo, 10 px above the bar
             if (systemLogo == null) {
                 paint.setTextSize(22); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -988,22 +990,28 @@ public class MonitorActivity extends Activity {
         }
 
         private float titleWidth(float baseline, float size, RectF avoid) {
-            return avoid != null && baseline - size < avoid.bottom ? Math.max(140, avoid.left - 18 - 451) : 460;
+            return avoid != null && baseline - size < avoid.bottom ? Math.max(140, avoid.left - 18 - textLeft) : 911 - textLeft;
         }
 
         private void gameDetails(Canvas c) {
-            coverTop = 34;
+            coverTop = 34; textLeft = 451;
             if (artwork != null) {
-                float factor = Math.min(402f / artwork.getWidth(), 412f / artwork.getHeight());
-                coverTop = 240 - artwork.getHeight() * factor / 2;
+                // Wide boxes (SNES, Mega Drive, ...) may grow into the text column so they use the full
+                // height, as long as at least about 380 px of text width remains.
+                RectF area = new RectF(12, 34, 414, 446);
+                float aspect = artwork.getWidth() / (float) artwork.getHeight();
+                float h = Math.min(412, 507 / aspect), w = h * aspect;
+                if (w > 402) { area = new RectF(12, 240 - h / 2, 12 + w, 240 + h / 2); textLeft = 12 + w + 37; }
+                float factor = Math.min(area.width() / artwork.getWidth(), area.height() / artwork.getHeight());
+                coverTop = area.centerY() - artwork.getHeight() * factor / 2;
                 paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN));
-                drawImage(c, artwork, new RectF(12, 34, 414, 446));
+                drawImage(c, artwork, area);
                 paint.setXfermode(null);
             } else if (rawGame.isEmpty()) {
                 centered(c, "Ready when you are", 213, 235, 22, muted, false);
                 return;
             } else systemPlate(c, new RectF(12, 34, 414, 446));
-            commercialTag(c, 451, coverTop);
+            commercialTag(c, textLeft, coverTop);
             String title = game;
             RectF logo = null; // the console logo now sits in the bottom row, so the title uses the full width
             float size = 28;
@@ -1017,7 +1025,7 @@ public class MonitorActivity extends Activity {
             int count = Math.min(4, lines.size());
             float y = first;
             for (int i = 0; i < count; i++) {
-                fitted(c, lines.get(i) + (i == count - 1 && lines.size() > count ? "…" : ""), 451, y, titleWidth(y, size, logo), size, Color.WHITE, true);
+                fitted(c, lines.get(i) + (i == count - 1 && lines.size() > count ? "…" : ""), textLeft, y, titleWidth(y, size, logo), size, Color.WHITE, true);
                 y += size * 1.2f;
             }
             float bottom = 398; // leaves clear space above the bottom logo row
@@ -1028,11 +1036,11 @@ public class MonitorActivity extends Activity {
                 if (!region.isEmpty()) {
                     paint.setTextSize(16); paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
                     float w = paint.measureText(region) + 22;
-                    paint.setColor(Color.rgb(31, 46, 64)); c.drawRoundRect(new RectF(451, y - 20, 451 + w, y + 10), 6, 6, paint);
-                    text(c, region, 462, y + 1, 16, muted, false);
+                    paint.setColor(Color.rgb(31, 46, 64)); c.drawRoundRect(new RectF(textLeft, y - 20, textLeft + w, y + 10), 6, 6, paint);
+                    text(c, region, textLeft + 11, y + 1, 16, muted, false);
                     y += 46;
                 }
-                wrapped(c, artworkBusy ? "Loading game details…" : "No metadata match in the published pack.", 451, y, 460, 19, 27, 3, muted, false);
+                wrapped(c, artworkBusy ? "Loading game details…" : "No metadata match in the published pack.", textLeft, y, 911 - textLeft, 19, 27, 3, muted, false);
                 return;
             }
             // Year, genre and developer read as one line under the title, beside the console logo.
@@ -1054,8 +1062,8 @@ public class MonitorActivity extends Activity {
                         int space = remaining.lastIndexOf(' ', end);
                         end = dot > 0 ? dot : space > 0 ? space : end;
                     }
-                    if (line == 1) fitted(c, remaining, 451, y, width, 20, muted, false);
-                    else text(c, remaining.substring(0, end), 451, y, 20, muted, false);
+                    if (line == 1) fitted(c, remaining, textLeft, y, width, 20, muted, false);
+                    else text(c, remaining.substring(0, end), textLeft, y, 20, muted, false);
                     remaining = remaining.substring(Math.min(end, remaining.length())).trim();
                     if (remaining.startsWith("·")) remaining = remaining.substring(1).trim();
                     y += 27;
@@ -1067,7 +1075,7 @@ public class MonitorActivity extends Activity {
             if (prefs.getBoolean("show_description", false)) {
                 String description = gameMetadata.description.isEmpty() ? "No English description in this pack." : gameMetadata.description;
                 int maxLines = Math.max(0, (int) ((bottom - y) / 27) + 1);
-                wrapped(c, description, 451, y, 460, 19, 27, maxLines, Color.rgb(219, 219, 225), false);
+                wrapped(c, description, textLeft, y, 911 - textLeft, 19, 27, maxLines, Color.rgb(219, 219, 225), false);
             }
         }
 
@@ -1139,11 +1147,9 @@ public class MonitorActivity extends Activity {
 
         private RectF samLogoRect(boolean details) {
             if (details) {
-                // Bottom row of the text column, lifted 10 px off the bar: timer first, left-aligned with the
-                // text, then the SAM logo.
-                float w = samTimerWidth(SystemClock.elapsedRealtime());
-                float left = 451 + (w > 0 ? w + 18 : 0);
-                return new RectF(left, 424, left + 118, 469);
+                // Bottom row, lifted 10 px off the bar: the SAM logo starts at the text column's left edge;
+                // the timer sits just before it, at the end of the countdown bar.
+                return new RectF(textLeft, 424, textLeft + 118, 469);
             }
             float right = SystemClock.elapsedRealtime() < menuUntil ? 884 : 936;
             return new RectF(right - 152, 14, right, 72);
@@ -1163,14 +1169,16 @@ public class MonitorActivity extends Activity {
             // The countdown is a bar along the bottom edge; in the detailed layout it runs under the cover
             // and stops before the SAM logo, with the timer just after the logo.
             // In the detailed layout the bar runs under the cover only.
-            float start = 0, end = details ? 435 : 960;
+            float start = 0, end = details ? textLeft - 16 : 960;
             if (details && (sam.hasCountdown() || sam.paused)) {
                 long seconds = sam.remainingSeconds(now);
                 String timer = sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
                 int color = !sam.paused && seconds <= 10 ? accent : Color.WHITE;
-                // Left-aligned with the text column, before the SAM logo; its baseline matches the bottom of
-                // the first A of the slanted "ATTRACT MODE", which sits lowest in the wordmark.
-                text(c, timer, 451, logo.top + logo.height() * 0.93f, 30, color, true);
+                // Right after the end of the green bar, 18 px before the SAM logo; its baseline matches the
+                // bottom of the first A of the slanted "ATTRACT MODE", which sits lowest in the wordmark.
+                float w = samTimerWidth(now);
+                text(c, timer, logo.left - 18 - w, logo.top + logo.height() * 0.93f, 30, color, true);
+                end = logo.left - 18 - w - 14;
             }
             float progress = sam.paused ? -1 : sam.progress(now);
             if (progress >= 0) {
@@ -1372,7 +1380,7 @@ public class MonitorActivity extends Activity {
             if (page == 0 && online && sam.active) {
                 boolean detailBadge = !immersiveArtwork && detailsLayout();
                 RectF logo = samLogoRect(detailBadge);
-                boolean hit = detailBadge ? x >= 443 && x <= logo.right + 16 && y >= logo.top - 20 && y <= 480
+                boolean hit = detailBadge ? x >= logo.left - 18 - samTimerWidth(SystemClock.elapsedRealtime()) - 8 && x <= logo.right + 16 && y >= logo.top - 20 && y <= 480
                         : x >= logo.left - 8 && x <= logo.right + 8 && y >= logo.top - 8 && y <= logo.bottom + 80;
                 if (hit) { openSamControls(); return true; }
             }
@@ -1388,14 +1396,14 @@ public class MonitorActivity extends Activity {
             }
             menuUntil = SystemClock.elapsedRealtime() + 8000;
             boolean details = detailsLayout();
-            if (page == 0 && details && x >= 451 && x <= 936 && y >= 65 && y <= 412 && gameMetadata != null) {
+            if (page == 0 && details && x >= textLeft && x <= 936 && y >= 65 && y <= 412 && gameMetadata != null) {
                 String description = gameMetadata.description.isEmpty() ? "No English description in this pack." : gameMetadata.description;
                 new AlertDialog.Builder(MonitorActivity.this).setTitle(game)
                         .setMessage(gameMetadata.year + " · " + gameMetadata.genre + "\n" + gameMetadata.developer + "\n\n" + description)
                         .setPositiveButton("Close", null).show();
                 return true;
             }
-            if (page == 0 && (details ? x >= 12 && x <= 414 && y >= 34 && y <= 446 : x >= 180 && x <= 780 && y >= 12 && y <= 390)) {
+            if (page == 0 && (details ? x >= 12 && x <= textLeft - 37 && y >= 34 && y <= 446 : x >= 180 && x <= 780 && y >= 12 && y <= 390)) {
                 if (artwork != null) immersiveArtwork = true;
                 else { artworkText = "Looking for artwork…"; requestArtwork(generation, true); }
             }

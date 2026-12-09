@@ -23,6 +23,11 @@ The Philips CD-i logo (system_cdi.png) comes from the Batocera-maintained Carbon
 https://github.com/fabricecaruso/es-theme-carbon (art/logos/cdi.svg), under the same
 CC BY-NC-SA terms, converted the same way (white on transparent, fitted to 600 x 180).
 
+The Sega CD, Mega Drive, Atari Lynx, Commodore 64, ColecoVision and Game Boy Advance logos were
+re-converted in 0.1.9 because the first conversion had filled their shapes solid white. Sources:
+RetroPie es-theme-carbon (segacd, megadrive, atarilynx, c64, gba) and the Batocera Carbon fork
+(colecovision). Only the bright or dark strokes are kept as white, as appropriate for each logo.
+
 Game covers and metadata are downloaded from the published MiSTer artwork
 packs, with the user's installed MiSTer cover as a fallback.
 Pack project: https://github.com/chipster6502/MiSTer_artwork_pack
