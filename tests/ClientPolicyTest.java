@@ -41,6 +41,9 @@ public final class ClientPolicyTest {
                 .equals(ClientPolicy.libretroCoverUrl("CD-i", "/media/usb0/games/CD-i/Hotel Mario (USA).chd")), "libretro CD-i cover URL");
         check(ClientPolicy.libretroCoverUrl("SNES", "/g/Mario: Lost? (USA).sfc").endsWith("/Mario_%20Lost_%20%28USA%29.png"), "libretro replaces unsafe characters");
         check(ClientPolicy.libretroCoverUrl("Arcade", "/g/a.mra") == null, "Unmapped system has no libretro URL");
+        check(ClientPolicy.discSystem("NEOGEO", "/games/NeoGeo-CD/Ryuuko no Ken 2 (World).chd").equals("NeoGeo-CD"), "Neo Geo core disc uses the CD pack");
+        check(ClientPolicy.discSystem("NEOGEO", "/games/NEOGEO/x.zip/kof98.neo").equals("NEOGEO"), "Neo Geo cartridge keeps its pack");
+        check(ClientPolicy.discSystem("TGFX16", "/g/PCE CD/Game (Japan).cue").equals("TGFX16-CD"), "TurboGrafx core disc uses the CD pack");
         check(ClientPolicy.nameVariants("Game (USA) (Rev 1) [!]").equals(java.util.Arrays.asList(
                 "Game (USA) (Rev 1) [!]", "Game (USA) (Rev 1)", "Game (USA)", "Game")), "Tags stripped one at a time");
         check(ClientPolicy.nameVariants("Plain").equals(java.util.Arrays.asList("Plain")), "Untagged name has one variant");

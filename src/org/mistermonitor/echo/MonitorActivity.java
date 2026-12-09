@@ -355,7 +355,7 @@ public class MonitorActivity extends Activity {
         final JSONObject rom = romDetails != null && gamePath.equals(romDetails.optString("path", gamePath)) ? romDetails : null;
         final String[] ssLogin = {prefs.getString("ss_devid", ""), prefs.getString("ss_devpassword", ""),
                 prefs.getString("ss_user", ""), prefs.getString("ss_password", "")};
-        final String catalogSystem = PackCatalog.system(librarySystem);
+        final String catalogSystem = ClientPolicy.discSystem(PackCatalog.system(librarySystem), requestedPath);
         final String style = prefs.getString("cover_style", "box3d");
         final long wantedSeq = sequence;
         artworkBusy = true;
@@ -1167,10 +1167,11 @@ public class MonitorActivity extends Activity {
         }
 
         private void loadSystemLogo() {
-            // Try the server's raw core name first, then its friendly name (e.g. tgfx16, "TurboGrafx-16/PC Engine").
-            String key = ClientPolicy.systemLogo(systemName.isEmpty() ? core : systemName);
+            // Try the server's friendly name first ("Neo-Geo CD" is more specific than its core "NEOGEO"),
+            // then the raw core name (e.g. tgfx16).
+            String key = ClientPolicy.systemLogo(core);
             if (getResources().getIdentifier("system_" + key, "drawable", getPackageName()) == 0)
-                key = ClientPolicy.systemLogo(core);
+                key = ClientPolicy.systemLogo(systemName.isEmpty() ? core : systemName);
             if (!key.equals(logoKey)) {
                 logoKey = key;
                 if (systemLogo != null) systemLogo.recycle();

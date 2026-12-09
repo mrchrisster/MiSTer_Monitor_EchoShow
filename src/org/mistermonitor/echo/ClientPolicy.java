@@ -67,6 +67,19 @@ public final class ClientPolicy {
         return cleaned;
     }
 
+    /**
+     * The pack folder for a loaded file. Some cores play both cartridges and CDs: the Neo Geo core runs
+     * Neo Geo CD discs and the TurboGrafx-16 core runs PC Engine CD discs. A disc image there belongs
+     * to the CD catalogue, not the cartridge one.
+     */
+    public static String discSystem(String packSystem, String path) {
+        boolean disc = path.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(chd|cue|iso|ccd)$");
+        if (!disc) return packSystem;
+        if (packSystem.equals("NEOGEO")) return "NeoGeo-CD";
+        if (packSystem.equals("TGFX16")) return "TGFX16-CD";
+        return packSystem;
+    }
+
     /** libretro-thumbnails repository for a published-pack system folder; empty when unmapped. */
     public static String libretroRepo(String packSystem) {
         switch (packSystem) {
@@ -317,7 +330,8 @@ public final class ClientPolicy {
     public static String systemLogo(String system) {
         String key = system.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
         switch (key) {
-            case "neogeocd": case "snkneogeo": return "neogeo";
+            case "neogeocd": return "neogeocd";
+            case "snkneogeo": return "neogeo";
             case "supernintendo": case "supernintendoentertainmentsystem": return "snes";
             case "nintendoentertainmentsystem": case "famicom": case "fds": return "nes";
             case "genesis": case "segagenesis": case "segamegadrive": return "megadrive";
