@@ -16,6 +16,9 @@ public final class PackCatalogTest {
         check(catalog.resolve("A Very Long RPG Title","")!=null,"Preferred display title resolves");
         check(catalog.resolve("Game","")==null,"Ambiguous region titles must not guess");
         check(catalog.resolve("Game (USA)","").year.equals("1991"),"Exact region retained");
+        check(catalog.resolve("Game (USA) (Rev 1) [!]","")!=null&&catalog.resolve("Game (USA) (Rev 1) [!]","").year.equals("1991"),"Extra flags stripped to find the game");
+        check(catalog.resolve("Game (Japan, Korea)","")!=null&&catalog.resolve("Game (Japan, Korea)","").year.equals("1992"),"Shared region tag picks among ambiguous titles");
+        check(catalog.resolve("Game (Europe)","")==null,"No matching region still does not guess");
         check(catalog.resolve("Wrong display title","/games/PSX/RPG (Japan) (Disc 2).chd")!=null,"ROM path resolves when display name differs");
         check(catalog.resolve("Missing game","")==null,"Unknown title does not invent metadata");
         check(new PackCatalog("","bad row", "").resolve("bad row","")==null,"Malformed row ignored");

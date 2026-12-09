@@ -41,6 +41,11 @@ public final class ClientPolicyTest {
                 .equals(ClientPolicy.libretroCoverUrl("CD-i", "/media/usb0/games/CD-i/Hotel Mario (USA).chd")), "libretro CD-i cover URL");
         check(ClientPolicy.libretroCoverUrl("SNES", "/g/Mario: Lost? (USA).sfc").endsWith("/Mario_%20Lost_%20%28USA%29.png"), "libretro replaces unsafe characters");
         check(ClientPolicy.libretroCoverUrl("Arcade", "/g/a.mra") == null, "Unmapped system has no libretro URL");
+        check(ClientPolicy.nameVariants("Game (USA) (Rev 1) [!]").equals(java.util.Arrays.asList(
+                "Game (USA) (Rev 1) [!]", "Game (USA) (Rev 1)", "Game (USA)", "Game")), "Tags stripped one at a time");
+        check(ClientPolicy.nameVariants("Plain").equals(java.util.Arrays.asList("Plain")), "Untagged name has one variant");
+        java.util.List<String> lr = ClientPolicy.libretroCoverUrls("CD-i", "/g/Paint School II (USA) (Rev 1).chd");
+        check(lr.size() == 3 && lr.get(1).endsWith("/Paint%20School%20II%20%28USA%29.png"), "libretro tries stripped names");
         check(ClientPolicy.libretroRepo("Commodore 64").equals("Commodore_-_64"), "Non-pack system mapped by core name");
         check(ClientPolicy.libretroRepo("cdi").equals("Philips_-_CD-i"), "Core key cdi mapped");
         check(ClientPolicy.systemLogo("Philips CD-i").equals("cdi") && ClientPolicy.systemLogo("cdi").equals("cdi"), "CD-i logo key");

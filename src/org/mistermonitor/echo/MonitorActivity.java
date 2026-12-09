@@ -383,15 +383,16 @@ public class MonitorActivity extends Activity {
                             catch (HttpFailure missing) {
                                 if (missing.code != 404) throw missing;
                                 String extra = catalogSystem.isEmpty() ? librarySystem : catalogSystem;
-                                // Neither pack has it: try libretro-thumbnails, named after the ROM file.
-                                String fallback = ClientPolicy.libretroCoverUrl(extra, requestedPath);
+                                // Neither pack has it: try libretro-thumbnails, named after the ROM file, then
+                                // the same name with its extra tags dropped ("(Rev 1)", "[!]", ...).
                                 cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\nextra"));
                                 if (!force && cache.exists()) image = decode(cache);
                                 message = "Cover from another source";
-                                if (image == null && fallback != null) {
-                                    try { bytes = get(fallback, 8000, MAX_IMAGE_BYTES); message = "libretro thumbnail"; }
-                                    catch (IOException unavailable) { bytes = null; }
-                                }
+                                if (image == null)
+                                    for (String fallback : ClientPolicy.libretroCoverUrls(extra, requestedPath)) {
+                                        try { bytes = get(fallback, 8000, MAX_IMAGE_BYTES); message = "libretro thumbnail"; break; }
+                                        catch (IOException unavailable) { bytes = null; }
+                                    }
                                 // Then ScreenScraper, when the user has entered an account.
                                 if (image == null && bytes == null) {
                                     bytes = screenScraperCover(ssLogin, extra, requestedGame, requestedPath, rom, style);

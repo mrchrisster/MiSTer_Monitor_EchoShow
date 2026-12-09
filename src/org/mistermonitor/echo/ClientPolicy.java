@@ -126,6 +126,39 @@ public final class ClientPolicy {
         }
     }
 
+    /**
+     * The name, then the name with its trailing (…) / […] tags removed one at a time:
+     * "Game (USA) (Rev 1) [!]" -> "Game (USA) (Rev 1)" -> "Game (USA)" -> "Game". Used as fallbacks
+     * when an exact name is not in a catalogue.
+     */
+    public static java.util.List<String> nameVariants(String name) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String value = name.trim();
+        java.util.regex.Pattern tail = java.util.regex.Pattern.compile("\\s*(\\([^()]*\\)|\\[[^\\]]*\\])\\s*$");
+        while (!value.isEmpty() && out.size() < 8) {
+            if (!out.contains(value)) out.add(value);
+            java.util.regex.Matcher m = tail.matcher(value);
+            if (!m.find()) break;
+            value = value.substring(0, m.start()).trim();
+        }
+        return out;
+    }
+
+    /** libretro box-art URLs for the ROM file name and its tag-stripped variants, most specific first. */
+    public static java.util.List<String> libretroCoverUrls(String packSystem, String path) {
+        java.util.List<String> urls = new java.util.ArrayList<>();
+        String file = path.replace('\\', '/');
+        file = file.substring(file.lastIndexOf('/') + 1);
+        int dot = file.lastIndexOf('.');
+        if (dot > 0) file = file.substring(0, dot);
+        for (String variant : nameVariants(file)) {
+            String url = libretroCoverUrl(packSystem, "/" + variant + ".x");
+            if (url != null && !urls.contains(url)) urls.add(url);
+            if (urls.size() == 4) break;
+        }
+        return urls;
+    }
+
     /** Box-art URL in libretro-thumbnails, named after the No-Intro/Redump file name; null if unusable. */
     public static String libretroCoverUrl(String packSystem, String path) {
         String repo = libretroRepo(packSystem);

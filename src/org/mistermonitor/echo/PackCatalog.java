@@ -16,6 +16,7 @@ public final class PackCatalog {
     private final Map<String,String> exact = new HashMap<>(), bare = new HashMap<>();
     private final Map<String,Game> games = new HashMap<>();
     private final Set<String> ambiguous = new HashSet<>();
+    private final Map<String,Set<String>> candidates = new HashMap<>();
 
     public PackCatalog(String index, String metadata, String descriptions) {
         Map<String,String> synopsis = new HashMap<>();
@@ -43,6 +44,7 @@ public final class PackCatalog {
     }
     private void addBare(String name,String key) {
         String value=normalized(name), old=bare.get(value);
+        candidates.computeIfAbsent(value,k->new HashSet<>()).add(key);
         if(old!=null && !old.equalsIgnoreCase(key))ambiguous.add(value);
         else bare.put(value,key);
     }
@@ -59,13 +61,43 @@ public final class PackCatalog {
             java.util.regex.Matcher tag=java.util.regex.Pattern.compile("\\(([a-z0-9_]{2,16})\\)\\s*$").matcher(value);
             if(tag.find() && games.containsKey(tag.group(1)))return games.get(tag.group(1));
         }
+        // Fallback: drop trailing tags one at a time ("[!]", "(Rev 1)", "(Disc 2)") and retry exact names.
+        for(String value:new String[]{file,name})
+            for(String variant:ClientPolicy.nameVariants(value)) {
+                String key=exact.get(variant.toLowerCase(Locale.ROOT));
+                if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
+            }
         for(String value:new String[]{name,file}) {
             String normalized=normalized(value);
-            if(ambiguous.contains(normalized))continue;
+            if(ambiguous.contains(normalized)) {
+                // Several regional entries share this title: accept only the one whose tags match the ROM's.
+                Game match=byTags(candidates.get(normalized),value);
+                if(match!=null)return match;
+                continue;
+            }
             String key=bare.get(normalized);
             if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
         }
         return null;
+    }
+    private static Set<String> tags(String value) {
+        Set<String> out=new HashSet<>();
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("[(\\[]([^)\\]]+)[)\\]]").matcher(value.toLowerCase(Locale.ROOT));
+        while(m.find())for(String part:m.group(1).split(",\\s*"))out.add(part.trim());
+        return out;
+    }
+    private Game byTags(Set<String> keys,String value) {
+        if(keys==null)return null;
+        Set<String> wanted=tags(value);
+        if(wanted.isEmpty())return null;
+        Game found=null;
+        for(String key:keys) {
+            Set<String> have=tags(key); have.retainAll(wanted);
+            if(have.isEmpty()||!games.containsKey(key.toLowerCase(Locale.ROOT)))continue;
+            if(found!=null && found!=games.get(key.toLowerCase(Locale.ROOT)))return null; // still ambiguous: do not guess
+            found=games.get(key.toLowerCase(Locale.ROOT));
+        }
+        return found;
     }
     public static String base(String system,String style) {
         String group=group(system);
