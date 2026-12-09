@@ -218,6 +218,18 @@ public final class ClientPolicy {
             String hit = table.get(step[0]);
             if (hit != null) return hit;
         }
+        // Last resort: the one game whose full title ends with the name ("Monkey Island" ->
+        // "Secret of Monkey Island, The"). Two or more such games ("Curse of …") is a guess: none.
+        if (q.indexOf(' ') > 0) {
+            String found = null;
+            for (java.util.Map.Entry<String, String> e : exact.entrySet()) {
+                if (!e.getKey().endsWith(" " + q)) continue;
+                if (e.getValue().contains(" + ") || e.getValue().toLowerCase(java.util.Locale.ROOT).contains("compilation")) continue;
+                if (found != null) return null;
+                found = e.getValue();
+            }
+            return found;
+        }
         return null;
     }
 
@@ -244,7 +256,9 @@ public final class ClientPolicy {
      * the Book One article.
      */
     public static boolean wikiAccepts(String game, String page, String shortDescription) {
-        if (shortDescription == null || !shortDescription.toLowerCase(java.util.Locale.ROOT).contains("video game")) return false;
+        String kind = shortDescription == null ? "" : shortDescription.toLowerCase(java.util.Locale.ROOT);
+        // "Video game series" / "franchise" articles cover many games: their developer and text are wrong for one.
+        if (!kind.contains("video game") || kind.contains("series") || kind.contains("franchise")) return false;
         String g = titleKey(game), p = titleKey(page.replaceAll("\\s*\\([^)]*\\)$", ""));
         if (g.isEmpty() || p.isEmpty()) return false;
         // A possessive credit before the title: "Sid Meier's Colonization", "Disney's Aladdin".
@@ -516,7 +530,9 @@ public final class ClientPolicy {
         java.util.regex.Matcher tag = java.util.regex.Pattern.compile("\\(([^)]{2,24})\\)").matcher(name);
         if (!tag.find()) return "";
         String value = tag.group(1).trim();
-        return value.matches("(?i)(disc|disk|rev|v\\d|beta|proto|demo|sample|set [0-9]|bootleg|hack).*") || value.matches("\\d{4}.*") ? "" : value;
+        // Amiga chipset tags ("(OCS)", "(AGA)") name hardware, not a region.
+        return value.matches("(?i)(disc|disk|rev|v\\d|beta|proto|demo|sample|set [0-9]|bootleg|hack).*") || value.matches("\\d{4}.*")
+                || value.matches("(?i)ocs|ecs|aga|cd32|cdtv|ocs/ecs|ecs/aga") ? "" : value;
     }
 
     /** Splits a system name for the no-cover plate: maker on a small line, model large. */

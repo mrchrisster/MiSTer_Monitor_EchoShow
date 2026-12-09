@@ -409,8 +409,9 @@ public class MonitorActivity extends Activity {
                                 message = "Cover from another source";
                                 java.util.List<String> libretro = ClientPolicy.libretroCoverUrls(extra, requestedPath);
                                 String repo = ClientPolicy.libretroRepo(extra);
-                                if (image == null && ClientPolicy.libretroNeedsTitleIndex(repo)) {
-                                    // DOS thumbnails use free-form titles: match the game and file names against the list.
+                                if (image == null && !repo.isEmpty() && (ClientPolicy.libretroNeedsTitleIndex(repo) || requestedPath.isEmpty())) {
+                                    // DOS thumbnails use free-form titles, and SAM names some games without a file
+                                    // (Amiga): match the game and file names against the repository's title list.
                                     try {
                                         java.util.List<String> titles = libretroTitles(repo, epoch);
                                         String stem = requestedPath.replace('\\', '/');

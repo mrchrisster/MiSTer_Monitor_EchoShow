@@ -81,6 +81,7 @@ public final class ClientPolicyTest {
         check(ClientPolicy.decodeEntities("AT&T").equals("AT&T"), "Bare ampersand kept");
         check(ClientPolicy.regionTag("Sinnaneun Susjanala 2 (Korea)").equals("Korea"), "Region tag");
         check(ClientPolicy.regionTag("Burn-Cycle (Disc 1) (The Game)").equals(""), "Disc tag is not a region");
+        check(ClientPolicy.regionTag("Rody Noel (OCS)[fr]").equals("") && ClientPolicy.regionTag("Banshee (AGA)[en]").equals(""), "Chipset tag is not a region");
         check(ClientPolicy.regionTag("Shock Troopers (set 1)").equals(""), "Arcade set is not a region");
         check(ClientPolicy.regionTag("Tetris").equals(""), "No tag");
         check(java.util.Arrays.equals(ClientPolicy.plateLines("Philips CD-i"), new String[]{"PHILIPS", "CD-i"}), "Maker split onto plate line");
@@ -102,6 +103,12 @@ public final class ClientPolicyTest {
                 "Might and Magic Book One - The Secret of the Inner Sanctum")), "Number word matches digit");
         check(ClientPolicy.wikiAccepts("Colonization","Sid Meier's Colonization", "1994 video game"), "Wiki possessive credit");
         check(!ClientPolicy.wikiAccepts("Colonization", "Sid Meier's Civilization", "1991 video game"), "Wiki possessive other game");
+        check("Secret of Monkey Island, The (Europe)".equals(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList(
+                "Secret of Monkey Island, The (Europe)", "Secret of Monkey Island, The (Europe) (v1.2)", "Monkey Island 2 - LeChuck's Revenge (Europe)"),
+                "Monkey Island")), "Unique title ending with the name");
+        check(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList("Secret of Monkey Island, The", "Curse of Monkey Island, The"),
+                "Monkey Island") == null, "Several titles ending with the name: no guess");
+        check(!ClientPolicy.wikiAccepts("Monkey Island", "Monkey Island", "Video game series"), "Wiki series rejected");
         check(ClientPolicy.wikiAccepts("Elder Scrolls II","The Elder Scrolls II: Daggerfall", "1996 video game"), "Wiki main title");
         check(!ClientPolicy.wikiAccepts("Legend of Kyrandia - Book 2", "The Legend of Kyrandia", "1992 video game"), "Wiki sequel number required");
         check(!ClientPolicy.wikiAccepts("Dune", "Dune (novel)", "1965 novel by Frank Herbert"), "Wiki non-game rejected");
