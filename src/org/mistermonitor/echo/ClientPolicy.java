@@ -252,7 +252,7 @@ public final class ClientPolicy {
         java.util.regex.Matcher tag = java.util.regex.Pattern.compile("\\(([^)]{2,24})\\)").matcher(name);
         if (!tag.find()) return "";
         String value = tag.group(1).trim();
-        return value.matches("(?i)(disc|disk|rev|v\\d|beta|proto|demo|sample).*") || value.matches("\\d{4}.*") ? "" : value;
+        return value.matches("(?i)(disc|disk|rev|v\\d|beta|proto|demo|sample|set [0-9]|bootleg|hack).*") || value.matches("\\d{4}.*") ? "" : value;
     }
 
     /** Splits a system name for the no-cover plate: maker on a small line, model large. */
@@ -278,7 +278,21 @@ public final class ClientPolicy {
             case "gameboycolor": return "gbc";
             case "gameboyadvance": return "gba";
             case "playstation": case "sonyplaystation": return "psx";
-            case "turbografx16": case "turbografx": case "pce": return "pcengine";
+            case "turbografx16": case "turbografx": case "pce": case "tgfx16": case "turbografx16pcengine":
+            case "tgfx16cd": case "pcenginecd": case "turbografxcd": case "turbografx16cdpcenginecd": return "pcengine";
+            case "nintendonesfamicom": return "nes";
+            case "supernintendosuperfamicom": return "snes";
+            case "segagenesismegadrive": case "md": return "megadrive";
+            case "nintendogameboy": return "gb";
+            case "nintendogameboycolor": return "gbc";
+            case "nintendogameboyadvance": return "gba";
+            case "segasaturn": return "saturn";
+            case "s32x": return "sega32x";
+            case "segamegacdsegacd": case "megacdsegacd": return "segacd";
+            case "minimig": case "commodoreamiga": return "amiga";
+            case "amstrad": return "amstradcpc";
+            case "coleco": return "colecovision";
+            case "gg": case "segagamegear": return "gamegear";
             case "commodore64": return "c64";
             case "spectrum": return "zxspectrum";
             case "lynx": return "atarilynx";

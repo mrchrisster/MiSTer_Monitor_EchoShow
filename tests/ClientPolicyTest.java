@@ -44,6 +44,8 @@ public final class ClientPolicyTest {
         check(ClientPolicy.libretroRepo("Commodore 64").equals("Commodore_-_64"), "Non-pack system mapped by core name");
         check(ClientPolicy.libretroRepo("cdi").equals("Philips_-_CD-i"), "Core key cdi mapped");
         check(ClientPolicy.systemLogo("Philips CD-i").equals("cdi") && ClientPolicy.systemLogo("cdi").equals("cdi"), "CD-i logo key");
+        check(ClientPolicy.systemLogo("tgfx16").equals("pcengine") && ClientPolicy.systemLogo("TurboGrafx-16/PC Engine").equals("pcengine"), "PC Engine logo key");
+        check(ClientPolicy.systemLogo("Nintendo NES/Famicom").equals("nes") && ClientPolicy.systemLogo("Minimig").equals("amiga"), "Friendly and raw names map to logos");
         check(ClientPolicy.libretroRepo("WonderSwanColor").equals("Bandai_-_WonderSwan_Color"), "Pack folder mapped");
         check(ClientPolicy.libretroCoverUrl("CD-i", "") == null, "Missing path has no libretro URL");
         check(ClientPolicy.screenScraperSystem("CD-i") == 133 && ClientPolicy.screenScraperSystem("cdi") == 133, "ScreenScraper CD-i id");
@@ -67,6 +69,7 @@ public final class ClientPolicyTest {
         check(ClientPolicy.decodeEntities("AT&T").equals("AT&T"), "Bare ampersand kept");
         check(ClientPolicy.regionTag("Sinnaneun Susjanala 2 (Korea)").equals("Korea"), "Region tag");
         check(ClientPolicy.regionTag("Burn-Cycle (Disc 1) (The Game)").equals(""), "Disc tag is not a region");
+        check(ClientPolicy.regionTag("Shock Troopers (set 1)").equals(""), "Arcade set is not a region");
         check(ClientPolicy.regionTag("Tetris").equals(""), "No tag");
         check(java.util.Arrays.equals(ClientPolicy.plateLines("Philips CD-i"), new String[]{"PHILIPS", "CD-i"}), "Maker split onto plate line");
         check(java.util.Arrays.equals(ClientPolicy.plateLines("Neo Geo"), new String[]{"", "Neo Geo"}), "Unknown maker kept whole");

@@ -19,6 +19,10 @@ public final class PackCatalogTest {
         check(catalog.resolve("Wrong display title","/games/PSX/RPG (Japan) (Disc 2).chd")!=null,"ROM path resolves when display name differs");
         check(catalog.resolve("Missing game","")==null,"Unknown title does not invent metadata");
         check(new PackCatalog("","bad row", "").resolve("bad row","")==null,"Malformed row ignored");
+        PackCatalog neo=new PackCatalog("#n\tc\ts\tk\nShock Troopers\t\t\tshocktro\nShock Troopers (shocktr2)\t\t\tshocktr2\n",
+            "shocktro\tShock Troopers\t1997\tShooter\tSaurus\t1-2\nshocktr2\tShock Troopers : 2nd Squad\t1999\tShooter\tSaurus\t1-2\n","");
+        PackCatalog.Game troopers=neo.resolve("Shock Troopers (set 1) (shocktro)","/g/NEOGEO/x.zip/Shock Troopers (set 1) (shocktro).neo");
+        check(troopers!=null&&troopers.year.equals("1997"),"Romset id in the name resolves an ambiguous title");
         check(PackCatalog.system("GAMEBOY").equals("GAMEBOY"),"Canonical folder retained");
         check(PackCatalog.system("Sony PlayStation").equals("PSX"),"PSX friendly system alias");
         check(PackCatalog.system("Nintendo NES/Famicom").equals("NES"),"NES friendly system alias");

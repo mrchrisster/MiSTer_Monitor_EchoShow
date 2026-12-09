@@ -958,7 +958,7 @@ public class MonitorActivity extends Activity {
             loadSystemLogo();
             // Bottom-right corner, on the row shared with the SAM logo, timer and countdown bar;
             // its right edge matches the text column (451 + 460).
-            float right = 911, bottom = 479;
+            float right = 911, bottom = 469; // same row as the SAM logo, 10 px above the bar
             if (systemLogo == null) {
                 paint.setTextSize(22); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
                 float w = Math.min(200, paint.measureText(core));
@@ -1019,7 +1019,7 @@ public class MonitorActivity extends Activity {
                 fitted(c, lines.get(i) + (i == count - 1 && lines.size() > count ? "…" : ""), 451, y, titleWidth(y, size, logo), size, Color.WHITE, true);
                 y += size * 1.2f;
             }
-            float bottom = 420;
+            float bottom = 398; // leaves clear space above the bottom logo row
             if (gameMetadata == null) {
                 if (logo != null) y = Math.max(y, logo.bottom + size * 0.9f);
                 y += 20;
@@ -1093,7 +1093,10 @@ public class MonitorActivity extends Activity {
         }
 
         private void loadSystemLogo() {
+            // Try the server's raw core name first, then its friendly name (e.g. tgfx16, "TurboGrafx-16/PC Engine").
             String key = ClientPolicy.systemLogo(systemName.isEmpty() ? core : systemName);
+            if (getResources().getIdentifier("system_" + key, "drawable", getPackageName()) == 0)
+                key = ClientPolicy.systemLogo(core);
             if (!key.equals(logoKey)) {
                 logoKey = key;
                 if (systemLogo != null) systemLogo.recycle();
@@ -1121,8 +1124,26 @@ public class MonitorActivity extends Activity {
         private boolean samStrip() { return false; } // SAM now sits in the bottom-right corner, not a strip
 
         /** Where the Super Attract Mode logo sits; also the base of its touch target. */
+        private String samTimerText(long now) {
+            long seconds = sam.remainingSeconds(now);
+            return sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
+        }
+
+        /** Width of the bottom-row timer, measured with zeros so the row does not shift as digits change. */
+        private float samTimerWidth(long now) {
+            if (!sam.hasCountdown() && !sam.paused) return 0;
+            paint.setTextSize(30); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            return paint.measureText(samTimerText(now).replaceAll("[0-9]", "0"));
+        }
+
         private RectF samLogoRect(boolean details) {
-            if (details) return new RectF(451, 434, 569, 479); // bottom row, left-aligned with the text column
+            if (details) {
+                // Bottom row of the text column, lifted 10 px off the bar: timer first, left-aligned with the
+                // text, then the SAM logo.
+                float w = samTimerWidth(SystemClock.elapsedRealtime());
+                float left = 451 + (w > 0 ? w + 18 : 0);
+                return new RectF(left, 424, left + 118, 469);
+            }
             float right = SystemClock.elapsedRealtime() < menuUntil ? 884 : 936;
             return new RectF(right - 152, 14, right, 72);
         }
@@ -1140,18 +1161,20 @@ public class MonitorActivity extends Activity {
             }
             // The countdown is a bar along the bottom edge; in the detailed layout it runs under the cover
             // and stops before the SAM logo, with the timer just after the logo.
-            float end = details ? logo.left - 16 : 960;
+            // In the detailed layout the bar runs under the cover only.
+            float start = 0, end = details ? 435 : 960;
             if (details && (sam.hasCountdown() || sam.paused)) {
                 long seconds = sam.remainingSeconds(now);
                 String timer = sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
                 int color = !sam.paused && seconds <= 10 ? accent : Color.WHITE;
-                // Just after the SAM logo; its baseline matches the final E of the slanted "ATTRACT MODE".
-                text(c, timer, logo.right + 18, logo.top + logo.height() * 0.67f, 30, color, true);
+                // Left-aligned with the text column, before the SAM logo; its baseline matches the bottom of
+                // the first A of the slanted "ATTRACT MODE", which sits lowest in the wordmark.
+                text(c, timer, 451, logo.top + logo.height() * 0.93f, 30, color, true);
             }
             float progress = sam.paused ? -1 : sam.progress(now);
             if (progress >= 0) {
-                paint.setColor(Color.rgb(31, 46, 64)); c.drawRect(0, 474, end, 480, paint);
-                paint.setColor(sam.video() ? Color.rgb(216, 90, 48) : accent); c.drawRect(0, 474, end * progress, 480, paint);
+                paint.setColor(Color.rgb(31, 46, 64)); c.drawRect(start, 474, end, 480, paint);
+                paint.setColor(sam.video() ? Color.rgb(216, 90, 48) : accent); c.drawRect(start, 474, start + (end - start) * progress, 480, paint);
             }
         }
 
@@ -1348,7 +1371,7 @@ public class MonitorActivity extends Activity {
             if (page == 0 && online && sam.active) {
                 boolean detailBadge = !immersiveArtwork && detailsLayout();
                 RectF logo = samLogoRect(detailBadge);
-                boolean hit = detailBadge ? x >= logo.left - 16 && x <= logo.right + 130 && y >= logo.top - 20 && y <= 480
+                boolean hit = detailBadge ? x >= 443 && x <= logo.right + 16 && y >= logo.top - 20 && y <= 480
                         : x >= logo.left - 8 && x <= logo.right + 8 && y >= logo.top - 8 && y <= logo.bottom + 80;
                 if (hit) { openSamControls(); return true; }
             }

@@ -48,10 +48,16 @@ public final class PackCatalog {
     }
     public Game resolve(String name,String path) {
         String file=path.replace('\\','/'); file=file.substring(file.lastIndexOf('/')+1);
-        file=file.replaceFirst("(?i)\\.(zip|mra|chd|cue|bin|iso|nes|sfc|smc|gb|gbc|gba|md|gen|rom)$", "");
+        file=file.replaceFirst("(?i)\\.(zip|mra|chd|cue|bin|iso|nes|sfc|smc|gb|gbc|gba|md|gen|rom|neo)$", "");
         for(String value:new String[]{file,name}) {
             String key=exact.get(value.toLowerCase(Locale.ROOT));
             if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
+        }
+        // Neo Geo and arcade names end in their romset id, e.g. "Shock Troopers (set 1) (shocktro)";
+        // the packs key those games by that id, which is exact where the title alone can be ambiguous.
+        for(String value:new String[]{name,file}) {
+            java.util.regex.Matcher tag=java.util.regex.Pattern.compile("\\(([a-z0-9_]{2,16})\\)\\s*$").matcher(value);
+            if(tag.find() && games.containsKey(tag.group(1)))return games.get(tag.group(1));
         }
         for(String value:new String[]{name,file}) {
             String normalized=normalized(value);
@@ -87,6 +93,10 @@ public final class PackCatalog {
             case "neogeocd":return "NeoGeo-CD";
             case "psx":return "PSX";
             case "pcengine":case "turbografx16pcengine":return "TGFX16";
+            case "gbc":return "GBC";
+            case "gba":return "GBA";
+            case "saturn":return "Saturn";
+            case "gamegear":return "GameGear";
             case "segacd":return "MegaCD";
             case "sega32x":return "S32X";
             case "n64":return "N64";
