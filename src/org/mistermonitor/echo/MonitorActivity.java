@@ -22,6 +22,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Button;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -55,9 +56,18 @@ public class MonitorActivity extends Activity {
     private volatile long sequence = -1;
     private volatile int generation;
     private volatile boolean running, artworkBusy, detailBusy;
+    private volatile boolean autoDiscover;
+    private volatile long nextDiscoveryAt;
+    private boolean discoveryChoiceOpen;
     private String core = "Connecting", rawGame = "", game = "Waiting for MiSTer", connectionText = "Connecting…";
     private String artworkText = "Load a game on your MiSTer";
     private String systemName = "";
+    private String gamePath = "";
+    /** The server's rom_details for the current game (checksums and ScreenScraper hints), when sent. */
+    private JSONObject romDetails;
+    private PackCatalog.Game gameMetadata;
+    private PackCatalog packCatalog;
+    private String packCatalogSystem = "";
     private JSONObject stats, storage, network, achievements;
     private Bitmap artwork;
     private boolean online, dimmed, immersiveArtwork, settingsOpen;
@@ -65,6 +75,34 @@ public class MonitorActivity extends Activity {
     private int artworkAttempt, page;
     private String lastAchievement = "";
     private long popupUntil;
+    /** App version shown in Settings and sent as the User-Agent; keep in step with the manifest. */
+    private static final String VERSION = "0.1.9";
+    private final SamStatus sam = new SamStatus();
+    private final SamControls samControls = new SamControls();
+    private ExecutorService controlWorker;
+    private boolean controlBusy;
+    private AlertDialog samDialog;
+    private TextView samDialogStatus;
+    private Button[] samButtons;
+    private long menuUntil;
+
+    private void updateSam(JSONObject snapshot, long receivedAt) {
+        samControls.clear();
+        JSONObject value = snapshot.optJSONObject("sam");
+        if (value == null) { sam.clear(); refreshSamDialog(); return; }
+        sam.update(value.optBoolean("active", false), value.optDouble("next_game_at", Double.NaN),
+                snapshot.optDouble("timestamp", Double.NaN), receivedAt);
+        sam.setPaused(value.optBoolean("paused", false), value.optDouble("remaining_seconds", Double.NaN), receivedAt);
+        sam.setDetails(value.optString("mode", ""), value.optInt("gametimer", 0));
+        org.json.JSONArray actions = value.optJSONArray("controls");
+        if (actions != null) for (int i = 0; i < actions.length(); i++) samControls.add(actions.optString(i));
+        refreshSamDialog();
+    }
+
+    private boolean detailsLayout() {
+        return prefs.getBoolean("show_year", false) || prefs.getBoolean("show_genre", false)
+                || prefs.getBoolean("show_developer", false) || prefs.getBoolean("show_description", false);
+    }
 
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
@@ -79,6 +117,7 @@ public class MonitorActivity extends Activity {
                 getWindow().setAttributes(params);
             }
             dashboard.invalidate();
+            refreshSamDialog();
             ui.postDelayed(this, 1000);
         }
     };
@@ -86,12 +125,38 @@ public class MonitorActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("monitor", MODE_PRIVATE);
-        server = prefs.getString("server", "http://192.168.100.133:8081");
+        server = prefs.getString("server", "");
+        autoDiscover = prefs.getBoolean("auto_discover", server.isEmpty());
+        if (server.isEmpty()) {
+            game = "Finding your MiSTer";
+            connectionText = "Searching your local network…";
+            artworkText = "Use Settings to enter an address manually";
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        showOverLockScreen();
         dashboard = new Dashboard();
         setContentView(dashboard);
         lastOnline = SystemClock.elapsedRealtime();
         fullscreen();
+    }
+
+    /**
+     * Show the dashboard straight after boot instead of the swipe-up lock screen.
+     * A swipe-only lock is dismissed automatically; a PIN, pattern or password
+     * still has to be entered, so Android's security is never bypassed.
+     */
+    private void showOverLockScreen() {
+        if (android.os.Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+            android.app.KeyguardManager keyguard = getSystemService(android.app.KeyguardManager.class);
+            if (keyguard != null && keyguard.isKeyguardLocked() && !keyguard.isKeyguardSecure())
+                keyguard.requestDismissKeyguard(this, null);
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        }
     }
 
     private void fullscreen() {
@@ -118,17 +183,24 @@ public class MonitorActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        showOverLockScreen();
         startWorkers();
     }
 
     private void startWorkers() {
         running = true;
+        sam.clear();
+        samControls.clear(); controlBusy = false;
+        menuUntil = 0;
         final int epoch = ++generation;
         artworkBusy = detailBusy = false;
         nextArtworkAt = nextDetailsAt = 0;
+        nextDiscoveryAt = 0;
+        discoveryChoiceOpen = false;
         poller = Executors.newSingleThreadScheduledExecutor();
         artworkWorker = Executors.newSingleThreadExecutor();
         detailWorker = Executors.newSingleThreadExecutor();
+        controlWorker = Executors.newSingleThreadExecutor();
         poller.scheduleWithFixedDelay(() -> poll(epoch), 0, 2, TimeUnit.SECONDS);
         ui.removeCallbacks(clockTick);
         ui.post(clockTick);
@@ -146,6 +218,8 @@ public class MonitorActivity extends Activity {
         if (poller != null) poller.shutdownNow();
         if (artworkWorker != null) artworkWorker.shutdownNow();
         if (detailWorker != null) detailWorker.shutdownNow();
+        if (controlWorker != null) controlWorker.shutdownNow();
+        if (samDialog != null) samDialog.dismiss();
         for (HttpURLConnection c : connections) c.disconnect();
         connections.clear();
     }
@@ -154,19 +228,29 @@ public class MonitorActivity extends Activity {
 
     private void poll(int epoch) {
         String base = server;
+        if (base.isEmpty()) { discoverServer(epoch); return; }
         try {
             JSONObject snapshot = json(base, "/status/snapshot", 5000);
-            if (!snapshot.has("seq") || !snapshot.has("core")) throw new IOException("Unexpected server response");
+            final long receivedAt = SystemClock.elapsedRealtime();
+            boolean unchanged = snapshot.optBoolean("unchanged", false);
+            if (!snapshot.has("seq") || (!snapshot.has("core") && !unchanged)) throw new IOException("Unexpected server response");
             ui.post(() -> {
                 if (!active(epoch) || !base.equals(server)) return;
                 online = true;
                 lastOnline = SystemClock.elapsedRealtime();
                 connectionText = "Connected · v" + snapshot.optString("server_version", "?");
+                updateSam(snapshot, receivedAt);
+                if (unchanged && !snapshot.has("core")) {
+                    requestArtwork(epoch, false); requestDetails(epoch); dashboard.invalidate(); return;
+                }
                 String nextCore = snapshot.optString("core", "Menu");
                 String nextGame = snapshot.optString("game", "");
+                gamePath = snapshot.optString("game_path", "");
                 systemName = snapshot.optString("game_system", "");
                 if (systemName.isEmpty()) systemName = snapshot.optString("core_raw", nextCore);
                 String nextIdentity = ClientPolicy.identity(base, nextCore, nextGame, snapshot.optString("game_path", ""));
+                JSONObject details = snapshot.optJSONObject("rom_details");
+                if (details != null || !nextIdentity.equals(identity)) romDetails = details;
                 long nextSeq = snapshot.optLong("seq", -1);
                 // A seq reset can mean a server restart. Revalidate both identity and generation.
                 if (!nextIdentity.equals(identity) || nextSeq != sequence) {
@@ -177,6 +261,7 @@ public class MonitorActivity extends Activity {
                     game = nextGame.isEmpty() ? "Choose a game on your MiSTer" : ClientPolicy.cleanTitle(nextGame);
                     if (game.isEmpty()) game = nextGame;
                     artwork = null;
+                    gameMetadata = null;
                     artworkText = nextGame.isEmpty() ? "Ready when you are" : "Looking for artwork…";
                     artworkAttempt = 0;
                     nextArtworkAt = nextDetailsAt = 0;
@@ -192,35 +277,135 @@ public class MonitorActivity extends Activity {
             ui.post(() -> {
                 if (!active(epoch)) return;
                 online = false;
+                sam.clear();
+                samControls.clear(); refreshSamDialog();
                 connectionText = "Offline · retrying";
+                if (autoDiscover && SystemClock.elapsedRealtime() - lastOnline >= 60000 && !settingsOpen) {
+                    server = "";
+                    nextDiscoveryAt = 0;
+                    connectionText = "Searching for your MiSTer…";
+                }
                 dashboard.invalidate();
             });
         }
+    }
+
+    private void discoverServer(int epoch) {
+        long now = SystemClock.elapsedRealtime();
+        if (!autoDiscover || now < nextDiscoveryAt) return;
+        nextDiscoveryAt = now + 15000;
+        try {
+            java.util.List<String> found = ServerDiscovery.discover();
+            ui.post(() -> {
+                if (!active(epoch) || !server.isEmpty() || settingsOpen || discoveryChoiceOpen) return;
+                if (found.size() == 1) useDiscoveredServer(found.get(0));
+                else if (found.size() > 1) {
+                    discoveryChoiceOpen = true;
+                    new AlertDialog.Builder(this).setTitle("Choose your MiSTer")
+                            .setItems(found.toArray(new String[0]), (dialog, which) -> {
+                                if (active(epoch)) useDiscoveredServer(found.get(which));
+                            }).setNegativeButton("Cancel", null)
+                            .setOnDismissListener(dialog -> { discoveryChoiceOpen = false; nextDiscoveryAt = SystemClock.elapsedRealtime() + 60000; })
+                            .show();
+                } else {
+                    game = "MiSTer not found yet";
+                    connectionText = "Searching your local network every 15 seconds";
+                    artworkText = "Check Wi-Fi or enter an address in Settings";
+                }
+                dashboard.invalidate();
+            });
+        } catch (IOException error) {
+            ui.post(() -> {
+                if (!active(epoch) || !server.isEmpty()) return;
+                connectionText = "Discovery unavailable · enter an address in Settings";
+                game = "Connect your MiSTer";
+                dashboard.invalidate();
+            });
+        }
+    }
+
+    private void useDiscoveredServer(String address) {
+        server = address;
+        prefs.edit().putString("server", address).putBoolean("auto_discover", true).apply();
+        lastOnline = SystemClock.elapsedRealtime();
+        game = "Connecting to your MiSTer";
+        connectionText = "MiSTer found · connecting…";
     }
 
     private void requestArtwork(int epoch, boolean force) {
         if (!online || artworkBusy || rawGame.isEmpty()) return;
         if (!force && (artwork != null || SystemClock.elapsedRealtime() < nextArtworkAt)) return;
         final String wanted = identity, base = server;
+        final String requestedGame = rawGame, requestedPath = gamePath;
+        final String librarySystem = systemName.isEmpty() ? core : systemName;
+        final JSONObject rom = romDetails != null && gamePath.equals(romDetails.optString("path", gamePath)) ? romDetails : null;
+        final String[] ssLogin = {prefs.getString("ss_devid", ""), prefs.getString("ss_devpassword", ""),
+                prefs.getString("ss_user", ""), prefs.getString("ss_password", "")};
+        final String catalogSystem = PackCatalog.system(librarySystem);
+        final String style = prefs.getString("cover_style", "box3d");
         final long wantedSeq = sequence;
         artworkBusy = true;
         artworkWorker.execute(() -> {
             Bitmap image = null;
-            String message = "Artwork unavailable · tap to retry";
+            String message = style.equals("box3d") ? "3D box art" : "2D cover";
             boolean validated = true;
-            File cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted));
+            PackCatalog.Game metadata = null;
+            try {
+                if (!catalogSystem.isEmpty()) {
+                    if (packCatalog == null || !catalogSystem.equals(packCatalogSystem)) {
+                        loadCatalog(catalogSystem, epoch);
+                    }
+                    synchronized (MonitorActivity.this) {
+                        if (catalogSystem.equals(packCatalogSystem) && packCatalog != null)
+                            metadata = packCatalog.resolve(requestedGame, requestedPath);
+                    }
+                }
+            } catch (Exception unavailable) { /* Local artwork still works without Internet or a published pack. */ }
+            File cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\n" + style));
             try {
                 if (!force && cache.exists()) {
                     image = decode(cache);
                     if (image != null) cache.setLastModified(System.currentTimeMillis());
                 }
                 if (image == null) {
-                    byte[] bytes = get(base + "/media/artwork", 20000, MAX_IMAGE_BYTES);
+                    byte[] bytes = null;
+                    if (metadata != null) {
+                        try { bytes = get(PackCatalog.coverUrl(catalogSystem, style, metadata.key), 8000, MAX_IMAGE_BYTES); }
+                        catch (IOException unavailable) {}
+                    }
+                    if (bytes == null) {
+                        // A local pack may contain a different style. Keep its cache separate.
+                        cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\ninstalled"));
+                        if (!force && cache.exists()) image = decode(cache);
+                        message = "Installed cover · selected style unavailable";
+                        if (image == null) {
+                            try { bytes = get(base + "/media/artwork", 20000, MAX_IMAGE_BYTES); }
+                            catch (HttpFailure missing) {
+                                if (missing.code != 404) throw missing;
+                                String extra = catalogSystem.isEmpty() ? librarySystem : catalogSystem;
+                                // Neither pack has it: try libretro-thumbnails, named after the ROM file.
+                                String fallback = ClientPolicy.libretroCoverUrl(extra, requestedPath);
+                                cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\nextra"));
+                                if (!force && cache.exists()) image = decode(cache);
+                                message = "Cover from another source";
+                                if (image == null && fallback != null) {
+                                    try { bytes = get(fallback, 8000, MAX_IMAGE_BYTES); message = "libretro thumbnail"; }
+                                    catch (IOException unavailable) { bytes = null; }
+                                }
+                                // Then ScreenScraper, when the user has entered an account.
+                                if (image == null && bytes == null) {
+                                    bytes = screenScraperCover(ssLogin, extra, requestedGame, requestedPath, rom, style);
+                                    if (bytes != null) message = "ScreenScraper cover";
+                                }
+                                if (image == null && bytes == null) throw missing;
+                            }
+                        }
+                    } else message = style.equals("box3d") ? "3D box art" : "2D cover";
                     // Artwork API serves the current game; verify it still matches our request.
                     JSONObject after = json(base, "/status/snapshot", 5000);
                     String afterId = ClientPolicy.identity(base, after.optString("core"), after.optString("game"), after.optString("game_path"));
                     validated = ClientPolicy.acceptsArtwork(wanted, wantedSeq, afterId, after.optLong("seq", -1));
-                    if (validated && active(epoch)) {
+                    if (image == null && validated && active(epoch)) {
                         File temporary = new File(getCacheDir(), cache.getName() + "." + epoch + ".tmp");
                         try (FileOutputStream out = new FileOutputStream(temporary)) { out.write(bytes); }
                         image = decode(temporary);
@@ -239,6 +424,7 @@ public class MonitorActivity extends Activity {
                 message = "Artwork lookup is slow · tap to retry";
             }
             final Bitmap loaded = image;
+            final PackCatalog.Game loadedMetadata = metadata;
             final String status = message;
             final boolean safe = validated;
             ui.post(() -> {
@@ -250,14 +436,45 @@ public class MonitorActivity extends Activity {
                 }
                 if (safe && loaded != null) {
                     artwork = loaded;
-                    artworkText = "MiSTer artwork pack";
+                    artworkText = status;
                 } else {
                     artworkText = safe ? status : "Game changed · refreshing artwork";
                     nextArtworkAt = SystemClock.elapsedRealtime() + ClientPolicy.retryDelay(++artworkAttempt);
                 }
+                gameMetadata = safe ? loadedMetadata : null;
                 dashboard.invalidate();
             });
         });
+    }
+
+    private synchronized void loadCatalog(String system, int epoch) throws IOException {
+        if (packCatalog != null && system.equals(packCatalogSystem)) return;
+        String catalogBase = PackCatalog.base(system, "box2d");
+        String info = catalogText(catalogBase + "gameinfo.tsv", epoch);
+        String index = "", synopsis = "";
+        try { index = catalogText(catalogBase + "index.tsv", epoch); } catch (IOException unavailable) {}
+        try { synopsis = catalogText(catalogBase + "synopsis_en.tsv", epoch); } catch (IOException unavailable) {}
+        if (!active(epoch)) throw new IOException("Cancelled");
+        packCatalog = new PackCatalog(index, info, synopsis);
+        packCatalogSystem = system;
+    }
+
+    private String catalogText(String url, int epoch) throws IOException {
+        File file = new File(getCacheDir(), ClientPolicy.cacheName("catalog\n" + url).replace(".img", ".tsv"));
+        if (file.exists() && System.currentTimeMillis() - file.lastModified() < 7L * 86400000)
+            return new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        byte[] bytes;
+        try { bytes = get(url, 4000, 8 * 1024 * 1024); }
+        catch (IOException unavailable) {
+            if (file.exists()) return new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            throw unavailable;
+        }
+        if (!active(epoch)) throw new IOException("Cancelled");
+        File temporary = new File(getCacheDir(), file.getName() + "." + epoch + ".tmp");
+        try (FileOutputStream output = new FileOutputStream(temporary)) { output.write(bytes); }
+        if (!active(epoch)) { temporary.delete(); throw new IOException("Cancelled"); }
+        if (!temporary.renameTo(file)) { file.delete(); if (!temporary.renameTo(file)) temporary.delete(); }
+        return new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private Bitmap decode(File file) {
@@ -337,7 +554,7 @@ public class MonitorActivity extends Activity {
             c.setReadTimeout(timeout);
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
-            c.setRequestProperty("User-Agent", "MiSTerMonitorAndroid/0.1.2");
+            c.setRequestProperty("User-Agent", "MiSTerMonitorAndroid/" + VERSION);
             int code = c.getResponseCode();
             if (code != 200) throw new HttpFailure(code);
             if (c.getContentLengthLong() > limit) throw new IOException("Response too large");
@@ -354,9 +571,138 @@ public class MonitorActivity extends Activity {
         } finally { connections.remove(c); c.disconnect(); }
     }
 
+    /** ScreenScraper cover bytes for a game, or null. Exact match first; a title search only when names agree. */
+    private byte[] screenScraperCover(String[] login, String system, String name, String path, JSONObject rom, String style) {
+        for (String part : login) if (part.isEmpty()) return null;
+        int id = ClientPolicy.screenScraperSystem(system);
+        if (id == 0) return null;
+        String file = path.replace('\\', '/'); file = file.substring(file.lastIndexOf('/') + 1);
+        String romName = rom != null && !rom.optString("ss_romnom").isEmpty() ? rom.optString("ss_romnom") : file;
+        if (romName.isEmpty()) romName = name;
+        JSONObject game = null;
+        try {
+            String url = ClientPolicy.screenScraperInfoUrl(login, id, romName, rom == null ? 0 : rom.optLong("size", 0),
+                    rom == null ? "" : rom.optString("crc32"), rom == null ? "" : rom.optString("md5"), rom == null ? "" : rom.optString("sha1"));
+            JSONObject response = new JSONObject(new String(get(url, 15000, 2_000_000), java.nio.charset.StandardCharsets.UTF_8)).optJSONObject("response");
+            if (response != null) game = response.optJSONObject("jeu");
+        } catch (Exception notFound) { /* 404 means no exact match; quota and login errors fall through quietly. */ }
+        String title = rom != null && !rom.optString("search_name").isEmpty() ? rom.optString("search_name") : ClientPolicy.cleanTitle(name);
+        if (game == null && (rom == null || !rom.optBoolean("container_image", false)) && !title.isEmpty()) {
+            try {
+                JSONObject response = new JSONObject(new String(get(ClientPolicy.screenScraperSearchUrl(login, id, title), 15000, 4_000_000),
+                        java.nio.charset.StandardCharsets.UTF_8)).optJSONObject("response");
+                org.json.JSONArray games = response == null ? null : response.optJSONArray("jeux");
+                // A text search always returns something, so only accept a game whose name matches.
+                for (int i = 0; games != null && i < games.length() && game == null; i++) {
+                    org.json.JSONArray names = games.optJSONObject(i) == null ? null : games.optJSONObject(i).optJSONArray("noms");
+                    for (int n = 0; names != null && n < names.length(); n++)
+                        if (ClientPolicy.sameTitle(names.optJSONObject(n).optString("text"), title)) { game = games.optJSONObject(i); break; }
+                }
+            } catch (Exception unavailable) { return null; }
+        }
+        if (game == null) return null;
+        java.util.List<String[]> media = new java.util.ArrayList<>();
+        org.json.JSONArray rows = game.optJSONArray("medias");
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row != null) media.add(new String[]{row.optString("type"), row.optString("region"), row.optString("url")});
+        }
+        String url = ClientPolicy.pickScreenScraperMedia(media, style, ClientPolicy.screenScraperRegions(file.isEmpty() ? name : file));
+        if (url == null) return null;
+        try { return get(url + (url.contains("?") ? "&" : "?") + "maxwidth=800", 20000, MAX_IMAGE_BYTES); }
+        catch (IOException unavailable) { return null; }
+    }
+
     private static class HttpFailure extends IOException {
         final int code;
         HttpFailure(int code) { super("HTTP " + code); this.code = code; }
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private void openSamControls() {
+        if (samDialog != null) return;
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL); panel.setPadding(dp(16), dp(8), dp(16), dp(12));
+        samDialogStatus = new TextView(this); samDialogStatus.setTextSize(13);
+        samDialogStatus.setTextColor(Color.rgb(185, 197, 213)); panel.addView(samDialogStatus);
+        samButtons = new Button[4];
+        String[] labels = {"Next game\nPick another game", "Play this game\nStop SAM and take over", "Pause\nHold the countdown", "Ignore this game\nExclude from future selections"};
+        for (int row = 0; row < 2; row++) {
+            LinearLayout line = new LinearLayout(this); line.setOrientation(LinearLayout.HORIZONTAL);
+            for (int column = 0; column < 2; column++) {
+                final int index = row * 2 + column;
+                Button button = new Button(this); button.setText(labels[index]); button.setTextSize(14); button.setAllCaps(false);
+                button.setPadding(dp(8), dp(8), dp(8), dp(8));
+                button.setTextColor(index == 1 ? Color.rgb(17, 25, 35) : Color.rgb(240, 245, 252));
+                button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(index == 1 ? Color.rgb(208, 222, 238) : Color.rgb(37, 46, 59)));
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(88), 1); params.setMargins(dp(4), dp(6), dp(4), 0);
+                line.addView(button, params); samButtons[index] = button;
+                button.setOnClickListener(view -> {
+                    if (index == 3) {
+                        final String selected = identity, base = server; final long selectedSeq = sequence;
+                        new AlertDialog.Builder(this).setTitle("Ignore this game?").setMessage(game + " will be excluded from future attract mode selections.")
+                            .setNegativeButton("Cancel", null).setPositiveButton("Ignore & next", (dialog, which) -> {
+                                if (!selected.equals(identity) || !base.equals(server) || selectedSeq != sequence) {
+                                    android.widget.Toast.makeText(this, "The game changed. Try again.", android.widget.Toast.LENGTH_LONG).show(); return;
+                                }
+                                sendSamCommand("ignore");
+                            }).show();
+                    } else sendSamCommand(index == 0 ? "next" : index == 1 ? "play" : sam.paused ? "resume" : "pause");
+                });
+            }
+            panel.addView(line);
+        }
+        samDialog = new AlertDialog.Builder(this).setTitle("Attract mode").setView(panel).setNegativeButton("Close", null).create();
+        samDialog.setOnDismissListener(dialog -> { samDialog = null; samButtons = null; samDialogStatus = null; }); samDialog.show();
+        samDialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.rgb(26, 32, 41)));
+        samDialog.getWindow().setLayout(Math.min(dp(420), getResources().getDisplayMetrics().widthPixels - dp(24)), WindowManager.LayoutParams.WRAP_CONTENT);
+        refreshSamDialog();
+    }
+
+    private void refreshSamDialog() {
+        if (samDialogStatus == null || samButtons == null) return;
+        String status;
+        if (!online) status = "MiSTer disconnected";
+        else if (!sam.active) status = "SAM status unavailable or inactive";
+        else if (!samControls.available()) status = "This Monitor server does not support SAM controls yet.";
+        else if (controlBusy) status = "Sending command…";
+        else if (sam.paused) status = "Paused · game continues running";
+        else if (sam.hasCountdown()) { long seconds = sam.remainingSeconds(SystemClock.elapsedRealtime()); status = String.format(Locale.US, "Next game in %d:%02d", seconds / 60, seconds % 60); }
+        else status = "SAM active · no countdown";
+        samDialogStatus.setText(status);
+        String[] actions = {"next", "play", sam.paused ? "resume" : "pause", "ignore"};
+        for (int i = 0; i < actions.length; i++) { boolean enabled = samControls.allows(actions[i], online, sam.active, controlBusy); samButtons[i].setEnabled(enabled); samButtons[i].setAlpha(enabled ? 1f : .45f); }
+        samButtons[2].setText(sam.paused ? "Resume\nContinue the countdown" : "Pause\nHold the countdown");
+    }
+
+    private void sendSamCommand(String action) {
+        if (!samControls.allows(action, online, sam.active, controlBusy) || controlWorker == null) return;
+        final String base = server, selected = identity, path = gamePath;
+        final long expectedSeq = sequence; final int epoch = generation;
+        controlBusy = true; refreshSamDialog();
+        controlWorker.execute(() -> {
+            String error = null;
+            try {
+                if (!active(epoch) || !base.equals(server) || !selected.equals(identity) || sequence != expectedSeq) throw new IOException("The game changed. Try again.");
+                SamControlHttp.send(base, action, expectedSeq, path, connections);
+            } catch (Exception failure) {
+                error = failure instanceof java.net.SocketTimeoutException ? "No acknowledgement. Check SAM before trying again." : failure.getMessage();
+                if (error == null) error = "Could not send SAM command.";
+            }
+            final String result = error;
+            ui.post(() -> {
+                if (!active(epoch) || !base.equals(server)) return;
+                controlBusy = false; refreshSamDialog();
+                if (result != null) new AlertDialog.Builder(this).setTitle("SAM control").setMessage(result).setPositiveButton("OK", null).show();
+                else {
+                    android.widget.Toast.makeText(this, "Command accepted", android.widget.Toast.LENGTH_SHORT).show();
+                    if ((action.equals("next") || action.equals("play") || action.equals("ignore")) && samDialog != null) samDialog.dismiss();
+                }
+                // Snapshots remain authoritative: never fabricate a pause or transition.
+                if (poller != null && !poller.isShutdown()) poller.execute(() -> poll(epoch));
+            });
+        });
     }
 
     private void settings() {
@@ -367,33 +713,90 @@ public class MonitorActivity extends Activity {
         int padding = (int) (20 * getResources().getDisplayMetrics().density);
         form.setPadding(padding, padding / 2, padding, 0);
         TextView label = new TextView(this);
-        label.setText("MiSTer address (IP or hostname, optional :port)");
+        label.setText("MiSTer address (leave empty to discover automatically)");
         EditText address = new EditText(this);
         address.setSingleLine(true);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        address.setText(server.replace("http://", ""));
+        address.setText(autoDiscover ? "" : server.replace("http://", ""));
         Switch standby = new Switch(this);
         standby.setText("Dim to clock after 3 minutes offline");
         standby.setChecked(prefs.getBoolean("standby", true));
+        android.widget.RadioGroup layout = new android.widget.RadioGroup(this);
+        android.widget.RadioButton centerLayout = new android.widget.RadioButton(this);
+        centerLayout.setId(View.generateViewId()); centerLayout.setText("Cover centered · title underneath");
+        android.widget.RadioButton detailLayout = new android.widget.RadioButton(this);
+        detailLayout.setId(View.generateViewId()); detailLayout.setText("Cover left · game details on the right");
+        layout.addView(centerLayout); layout.addView(detailLayout);
+        String[] detailKeys = {"show_year", "show_genre", "show_developer", "show_description"};
+        String[] detailLabels = {"Release year", "Genre", "Developer", "Game description"};
+        Switch[] details = new Switch[4];
+        for (int i = 0; i < details.length; i++) {
+            details[i] = new Switch(this); details[i].setText(detailLabels[i]);
+            details[i].setChecked(prefs.getBoolean(detailKeys[i], false));
+        }
+        boolean[] syncing = {false};
+        Runnable syncLayout = () -> {
+            syncing[0] = true;
+            boolean any = false; for (Switch field : details) any |= field.isChecked();
+            layout.check(any ? detailLayout.getId() : centerLayout.getId());
+            syncing[0] = false;
+        };
+        syncLayout.run();
+        for (Switch field : details) field.setOnCheckedChangeListener((button, checked) -> { if (!syncing[0]) syncLayout.run(); });
+        layout.setOnCheckedChangeListener((group, selected) -> {
+            if (syncing[0]) return;
+            syncing[0] = true;
+            for (Switch field : details) field.setChecked(selected == detailLayout.getId());
+            syncing[0] = false;
+        });
+        TextView styleLabel = new TextView(this); styleLabel.setText("Cover style");
+        android.widget.Spinner coverStyle = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> styles = new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, new String[]{"3D box art", "2D cover"});
+        styles.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        coverStyle.setAdapter(styles); coverStyle.setSelection(prefs.getString("cover_style", "box3d").equals("box2d") ? 1 : 0);
+        TextView ssLabel = new TextView(this);
+        ssLabel.setText("ScreenScraper (optional, last cover fallback)");
+        ssLabel.setPadding(0, padding / 2, 0, 0);
+        String[] ssKeys = {"ss_devid", "ss_devpassword", "ss_user", "ss_password"};
+        String[] ssHints = {"Developer ID", "Developer password", "ScreenScraper username", "ScreenScraper password"};
+        EditText[] ssFields = new EditText[4];
+        for (int i = 0; i < ssFields.length; i++) {
+            ssFields[i] = new EditText(this); ssFields[i].setSingleLine(true); ssFields[i].setHint(ssHints[i]);
+            ssFields[i].setInputType(InputType.TYPE_CLASS_TEXT | (i % 2 == 1 ? InputType.TYPE_TEXT_VARIATION_PASSWORD : InputType.TYPE_TEXT_VARIATION_NORMAL));
+            ssFields[i].setText(prefs.getString(ssKeys[i], ""));
+        }
         TextView help = new TextView(this);
-        help.setText(connectionText + "\n\nArtwork comes from your MiSTer artwork packs. Tap artwork to fill the screen; tap again to restore controls. ScreenScraper is planned for a later version.");
+        help.setText(connectionText + "\n" + artworkText + "\n\nExtra details use the cover-left layout. Cover styles and English descriptions download from the published MiSTer artwork packs and are cached. First use requires Internet; installed covers remain a fallback.");
         help.setPadding(0, padding / 2, 0, padding / 2);
-        form.addView(label); form.addView(address); form.addView(standby); form.addView(help);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("MiSTer Monitor · 0.1.4").setView(form)
+        form.addView(label); form.addView(address); form.addView(layout);
+        form.addView(styleLabel); form.addView(coverStyle);
+        for (Switch field : details) form.addView(field);
+        form.addView(standby);
+        form.addView(ssLabel); for (EditText field : ssFields) form.addView(field);
+        form.addView(help);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this); scroll.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("MiSTer Monitor · " + VERSION).setView(scroll)
                 .setNegativeButton("Cancel", null).setPositiveButton("Save", null)
                 .setNeutralButton("Clear artwork cache", null).create();
         dialog.setOnDismissListener(d -> { settingsOpen = false; fullscreen(); });
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 try {
-                    String normalized = ClientPolicy.normalizeAddress(address.getText().toString());
-                    prefs.edit().putString("server", normalized).putBoolean("standby", standby.isChecked()).apply();
+                    String entered = address.getText().toString().trim();
+                    String normalized = entered.isEmpty() ? "" : ClientPolicy.normalizeAddress(entered);
+                    autoDiscover = normalized.isEmpty();
+                    SharedPreferences.Editor editor = prefs.edit().putString("server", normalized).putBoolean("auto_discover", autoDiscover)
+                            .putBoolean("standby", standby.isChecked()).putString("cover_style", coverStyle.getSelectedItemPosition() == 1 ? "box2d" : "box3d");
+                    for (int i = 0; i < details.length; i++) editor.putBoolean(detailKeys[i], details[i].isChecked());
+                    for (int i = 0; i < ssFields.length; i++) editor.putString(ssKeys[i], ssFields[i].getText().toString().trim());
+                    editor.apply();
                     stopWorkers();
                     server = normalized;
                     identity = ""; sequence = -1;
-                    online = false; artwork = null;
+                    online = false; artwork = null; gameMetadata = null; gamePath = "";
                     stats = storage = network = achievements = null;
-                    core = "Connecting"; game = "Waiting for MiSTer"; rawGame = "";
+                    core = "Connecting"; game = autoDiscover ? "Finding your MiSTer" : "Waiting for MiSTer"; rawGame = "";
                     connectionText = "Connecting…"; artworkText = "Load a game on your MiSTer";
                     lastOnline = SystemClock.elapsedRealtime();
                     dialog.dismiss();
@@ -404,7 +807,8 @@ public class MonitorActivity extends Activity {
                 // Invalidate in-flight cache writes before clearing.
                 stopWorkers();
                 File[] files = getCacheDir().listFiles();
-                if (files != null) for (File f : files) if (f.getName().endsWith(".img") || f.getName().endsWith(".tmp")) f.delete();
+                if (files != null) for (File f : files) if (f.getName().endsWith(".img") || f.getName().endsWith(".tmp") || f.getName().endsWith(".tsv")) f.delete();
+                packCatalog = null; packCatalogSystem = ""; gameMetadata = null;
                 artwork = null; artworkAttempt = 0;
                 artworkText = "Looking for artwork…";
                 dialog.dismiss();
@@ -432,8 +836,20 @@ public class MonitorActivity extends Activity {
     }
 
     private void navigation() {
-        String[] destinations = {"Now playing", "System", "Achievements", "Settings", "Artwork only", "Choose Home app", "Android settings"};
+        String[] destinations = {"Now playing", "System", "Achievements", "Settings", "Artwork only", "Choose Home app", "Android settings", "Artwork credits", "Attract mode controls"};
         new AlertDialog.Builder(this).setItems(destinations, (dialog, which) -> {
+            if (which == 8) { openSamControls(); return; }
+            if (which == 7) {
+                String credits;
+                try (InputStream input = getResources().openRawResource(getResources().getIdentifier("artwork_credits", "raw", getPackageName()))) {
+                    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[2048]; int count;
+                    while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+                    credits = new String(bytes.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (Exception error) { credits = "See ARTWORK_CREDITS.txt in the source distribution."; }
+                new AlertDialog.Builder(this).setTitle("Artwork credits").setMessage(credits).setPositiveButton("Close", null).show();
+                return;
+            }
             if (which == 5 || which == 6) {
                 startActivity(new android.content.Intent(which == 5
                         ? android.provider.Settings.ACTION_HOME_SETTINGS : android.provider.Settings.ACTION_SETTINGS));
@@ -453,9 +869,14 @@ public class MonitorActivity extends Activity {
         private final int background = Color.rgb(12, 18, 27), panel = Color.rgb(21, 31, 44);
         private final int muted = Color.rgb(146, 164, 181), accent = Color.rgb(83, 217, 181);
         private float scale, ox, oy, artworkWidth = 360;
-        private Bitmap backdropSource, backdrop, systemLogo;
+        private Bitmap backdropSource, backdrop, systemLogo, samLogo;
         private String logoKey = "";
-        Dashboard() { super(MonitorActivity.this); setContentDescription("MiSTer Monitor dashboard"); }
+        Dashboard() {
+            super(MonitorActivity.this); setContentDescription("MiSTer Monitor dashboard. Tap to reveal options.");
+            int resource = getResources().getIdentifier("sam_logo", "drawable", getPackageName());
+            BitmapFactory.Options options = new BitmapFactory.Options(); options.inSampleSize = 4;
+            samLogo = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource, options);
+        }
 
         @Override protected void onDraw(Canvas c) {
             c.drawColor(background);
@@ -471,12 +892,13 @@ public class MonitorActivity extends Activity {
             }
             if (immersiveArtwork && artwork != null) {
                 drawImage(c, artwork, new RectF(0, 0, 960, 480));
+                samBadge(c, false);
             } else if (page == 0) nowPlaying(c);
             else {
                 text(c, page == 1 ? "System" : "Achievements", 24, 40, 26, Color.WHITE, true);
                 if (page == 1) system(c); else achievements(c);
             }
-            cornerMenu(c);
+            if (SystemClock.elapsedRealtime() < menuUntil || page != 0) cornerMenu(c);
             if (popupUntil > SystemClock.elapsedRealtime()) {
                 box(c, 170, 70, 790, 154, accent);
                 text(c, "ACHIEVEMENT UNLOCKED", 190, 99, 17, background, true);
@@ -495,7 +917,14 @@ public class MonitorActivity extends Activity {
                 drawCover(c, backdrop, new RectF(0, 0, 960, 480));
                 paint.setColor(Color.argb(190, 0, 0, 0)); c.drawRect(0, 0, 960, 480, paint);
             }
-            float size = 40;
+            if (detailsLayout()) {
+                gameDetails(c);
+                systemBadge(c, true);
+                samBadge(c, true);
+                if (!online) text(c, "Reconnecting…", 24, 465, 15, muted, false);
+                return;
+            }
+            float size = 30;
             java.util.List<String> lines = titleLines(game, 840, size);
             while (size > 22 && lines.size() > 2) { size -= 1; lines = titleLines(game, 840, size); }
             int count = Math.min(3, lines.size());
@@ -506,17 +935,139 @@ public class MonitorActivity extends Activity {
                 drawImage(c, artwork, new RectF(180, 12, 780, coverBottom));
                 paint.setXfermode(null);
             }
-            else {
-                centered(c, rawGame.isEmpty() ? "Ready when you are" : "Your artwork goes here", 480, 200, 28, Color.WHITE, false);
+            else if (rawGame.isEmpty()) {
+                centered(c, "Ready when you are", 480, 200, 28, Color.WHITE, false);
                 centered(c, artworkBusy ? "Finding a cover…" : artworkText, 480, 236, 18, muted, false);
-            }
+            } else systemPlate(c, new RectF(300, 24, 660, coverBottom));
+            commercialTag(c, 24, 92);
             for (int i = 0; i < count; i++) {
                 String line = lines.get(i);
                 if (i == count - 1 && lines.size() > count) line += "…";
                 centered(c, line, 480, coverBottom + 22 + size * .85f + i * size * 1.12f, size, Color.WHITE, true);
             }
-            systemBadge(c);
+            systemBadge(c, false);
+            samBadge(c, false);
             if (!online) text(c, "Reconnecting…", 24, 465, 15, muted, false);
+        }
+
+        /** Top edge of the drawn cover (or plate) in the detailed layout; title and console logo align to it. */
+        private float coverTop = 34;
+
+        /** Where the console logo sits in the detailed layout; it is always shown, even beside the no-cover plate. */
+        private RectF consoleLogoRect() {
+            loadSystemLogo();
+            // Bottom-right corner, on the row shared with the SAM logo, timer and countdown bar;
+            // its right edge matches the text column (451 + 460).
+            float right = 911, bottom = 479;
+            if (systemLogo == null) {
+                paint.setTextSize(22); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+                float w = Math.min(200, paint.measureText(core));
+                return new RectF(right - w, bottom - 26, right, bottom);
+            }
+            float factor = Math.min(200f / systemLogo.getWidth(), 44f / systemLogo.getHeight());
+            return new RectF(right - systemLogo.getWidth() * factor, bottom - systemLogo.getHeight() * factor, right, bottom);
+        }
+
+        /** Title lines that stay clear of the console logo beside them, then use the full column. */
+        private java.util.List<String> titleLinesAround(String value, float size, float baseline, RectF avoid) {
+            paint.setTextSize(size); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            String remaining = value.trim();
+            float y = baseline;
+            while (!remaining.isEmpty()) {
+                float width = titleWidth(y, size, avoid);
+                int end = paint.breakText(remaining, true, width, null);
+                if (end <= 0) break;
+                if (end < remaining.length()) { int space = remaining.lastIndexOf(' ', end); if (space > 0) end = space; }
+                lines.add(remaining.substring(0, end));
+                remaining = remaining.substring(end).trim();
+                y += size * 1.2f;
+            }
+            return lines;
+        }
+
+        private float titleWidth(float baseline, float size, RectF avoid) {
+            return avoid != null && baseline - size < avoid.bottom ? Math.max(140, avoid.left - 18 - 451) : 460;
+        }
+
+        private void gameDetails(Canvas c) {
+            coverTop = 34;
+            if (artwork != null) {
+                float factor = Math.min(402f / artwork.getWidth(), 412f / artwork.getHeight());
+                coverTop = 240 - artwork.getHeight() * factor / 2;
+                paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN));
+                drawImage(c, artwork, new RectF(12, 34, 414, 446));
+                paint.setXfermode(null);
+            } else if (rawGame.isEmpty()) {
+                centered(c, "Ready when you are", 213, 235, 22, muted, false);
+                return;
+            } else systemPlate(c, new RectF(12, 34, 414, 446));
+            commercialTag(c, 451, coverTop);
+            String title = game;
+            RectF logo = null; // the console logo now sits in the bottom row, so the title uses the full width
+            float size = 28;
+            // The title's cap height lines up with the top of the cover (below the tag during commercials).
+            float first = (online && sam.video() ? coverTop + 44 : coverTop) + 0.72f * size;
+            java.util.List<String> lines = titleLinesAround(title, size, first, logo);
+            while (size > 20 && lines.size() > 3) {
+                size--; first = (online && sam.video() ? coverTop + 44 : coverTop) + 0.72f * size;
+                lines = titleLinesAround(title, size, first, logo);
+            }
+            int count = Math.min(4, lines.size());
+            float y = first;
+            for (int i = 0; i < count; i++) {
+                fitted(c, lines.get(i) + (i == count - 1 && lines.size() > count ? "…" : ""), 451, y, titleWidth(y, size, logo), size, Color.WHITE, true);
+                y += size * 1.2f;
+            }
+            float bottom = 420;
+            if (gameMetadata == null) {
+                if (logo != null) y = Math.max(y, logo.bottom + size * 0.9f);
+                y += 20;
+                String region = ClientPolicy.regionTag(rawGame);
+                if (!region.isEmpty()) {
+                    paint.setTextSize(16); paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+                    float w = paint.measureText(region) + 22;
+                    paint.setColor(Color.rgb(31, 46, 64)); c.drawRoundRect(new RectF(451, y - 20, 451 + w, y + 10), 6, 6, paint);
+                    text(c, region, 462, y + 1, 16, muted, false);
+                    y += 46;
+                }
+                wrapped(c, artworkBusy ? "Loading game details…" : "No metadata match in the published pack.", 451, y, 460, 19, 27, 3, muted, false);
+                return;
+            }
+            // Year, genre and developer read as one line under the title, beside the console logo.
+            java.util.List<String> facts = new java.util.ArrayList<>();
+            String genre = gameMetadata.genre.equalsIgnoreCase("Role Playing Game") ? "Role-playing" : gameMetadata.genre;
+            if (prefs.getBoolean("show_year", false) && !gameMetadata.year.isEmpty()) facts.add(gameMetadata.year);
+            if (prefs.getBoolean("show_genre", false) && !genre.isEmpty()) facts.add(genre);
+            if (prefs.getBoolean("show_developer", false) && !gameMetadata.developer.isEmpty()) facts.add(gameMetadata.developer);
+            if (!facts.isEmpty()) {
+                y += 8;
+                String remaining = android.text.TextUtils.join("  ·  ", facts);
+                paint.setTextSize(20); paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+                for (int line = 0; line < 2 && !remaining.isEmpty(); line++) {
+                    float width = titleWidth(y, 20, logo);
+                    int end = paint.breakText(remaining, true, width, null);
+                    if (end <= 0) break;
+                    if (end < remaining.length() && line == 0) {
+                        int dot = remaining.lastIndexOf("  ·  ", end);
+                        int space = remaining.lastIndexOf(' ', end);
+                        end = dot > 0 ? dot : space > 0 ? space : end;
+                    }
+                    if (line == 1) fitted(c, remaining, 451, y, width, 20, muted, false);
+                    else text(c, remaining.substring(0, end), 451, y, 20, muted, false);
+                    remaining = remaining.substring(Math.min(end, remaining.length())).trim();
+                    if (remaining.startsWith("·")) remaining = remaining.substring(1).trim();
+                    y += 27;
+                    paint.setTextSize(20); paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+                }
+            }
+            if (logo != null) y = Math.max(y, logo.bottom + 22);
+            y += 18;
+            if (prefs.getBoolean("show_description", false)) {
+                String description = gameMetadata.description.isEmpty() ? "No English description in this pack." : gameMetadata.description;
+                int maxLines = Math.max(0, (int) ((bottom - y) / 27) + 1);
+                wrapped(c, description, 451, y, 460, 19, 27, maxLines, Color.rgb(219, 219, 225), false);
+            }
         }
 
         private Bitmap blurredBackdrop(Bitmap source) {
@@ -541,7 +1092,7 @@ public class MonitorActivity extends Activity {
             return small;
         }
 
-        private void systemBadge(Canvas c) {
+        private void loadSystemLogo() {
             String key = ClientPolicy.systemLogo(systemName.isEmpty() ? core : systemName);
             if (!key.equals(logoKey)) {
                 logoKey = key;
@@ -549,8 +1100,100 @@ public class MonitorActivity extends Activity {
                 int resource = getResources().getIdentifier("system_" + key, "drawable", getPackageName());
                 systemLogo = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource);
             }
-            if (systemLogo != null) drawImage(c, systemLogo, new RectF(24, 20, 176, 58));
-            else fitted(c, core, 24, 43, 230, 22, muted, true);
+        }
+
+        private void systemBadge(Canvas c, boolean details) {
+            loadSystemLogo();
+            if (details) {
+                // Top-right corner of the details column; skipped when the no-cover plate already shows the logo.
+                RectF area = consoleLogoRect();
+                if (area == null) return;
+                if (systemLogo != null) { paint.setColor(Color.WHITE); c.drawBitmap(systemLogo, null, area, paint); }
+                else fitted(c, core, area.left, area.top + 20, area.width(), 22, muted, true);
+                return;
+            }
+            RectF area = new RectF(24, 19, 197, 77);
+            if (systemLogo != null) drawImage(c, systemLogo, area);
+            else fitted(c, core, area.left, area.centerY() + 7, area.width(), 22, muted, true);
+        }
+
+        /** The detailed layout reserves a bottom strip in the text column while SAM runs. */
+        private boolean samStrip() { return false; } // SAM now sits in the bottom-right corner, not a strip
+
+        /** Where the Super Attract Mode logo sits; also the base of its touch target. */
+        private RectF samLogoRect(boolean details) {
+            if (details) return new RectF(451, 434, 569, 479); // bottom row, left-aligned with the text column
+            float right = SystemClock.elapsedRealtime() < menuUntil ? 884 : 936;
+            return new RectF(right - 152, 14, right, 72);
+        }
+
+        private void samBadge(Canvas c, boolean details) {
+            if (!online || !sam.active) return;
+            long now = SystemClock.elapsedRealtime();
+            RectF logo = samLogoRect(details);
+            if (samLogo != null) drawImage(c, samLogo, logo);
+            else centered(c, "SAM", logo.centerX(), logo.centerY() + 10, 24, Color.WHITE, true);
+            if (!details && (sam.hasCountdown() || sam.paused)) {
+                long seconds = sam.remainingSeconds(now);
+                String timer = sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
+                centered(c, timer, logo.centerX(), logo.bottom + 34, sam.paused ? 22 : 30, Color.WHITE, true);
+            }
+            // The countdown is a bar along the bottom edge; in the detailed layout it runs under the cover
+            // and stops before the SAM logo, with the timer just after the logo.
+            float end = details ? logo.left - 16 : 960;
+            if (details && (sam.hasCountdown() || sam.paused)) {
+                long seconds = sam.remainingSeconds(now);
+                String timer = sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
+                int color = !sam.paused && seconds <= 10 ? accent : Color.WHITE;
+                // Centred between the SAM logo and the console logo; its baseline and cap height match the
+                // final E of the slanted "ATTRACT MODE" wordmark.
+                RectF console = consoleLogoRect();
+                float centre = (logo.right + (console == null ? 911 : console.left)) / 2;
+                centered(c, timer, centre, logo.top + logo.height() * 0.67f, 30, color, true);
+            }
+            float progress = sam.paused ? -1 : sam.progress(now);
+            if (progress >= 0) {
+                paint.setColor(Color.rgb(31, 46, 64)); c.drawRect(0, 474, end, 480, paint);
+                paint.setColor(sam.video() ? Color.rgb(216, 90, 48) : accent); c.drawRect(0, 474, end * progress, 480, paint);
+            }
+        }
+
+        /** Marks SAM's TV-commercial playback (SAM video mode). */
+        private void commercialTag(Canvas c, float x, float top) {
+            if (!online || !sam.video()) return;
+            paint.setTextSize(15); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            String label = "TV COMMERCIAL";
+            float w = paint.measureText(label) + 24;
+            paint.setColor(Color.rgb(216, 90, 48)); c.drawRoundRect(new RectF(x, top, x + w, top + 28), 6, 6, paint);
+            text(c, label, x + 12, top + 20, 15, Color.rgb(74, 27, 12), true);
+        }
+
+        /** Stands in for a missing cover: the system name, large, on a tinted panel. */
+        private void systemPlate(Canvas c, RectF area) {
+            String name = core.isEmpty() || core.equals("Connecting") ? systemName : core;
+            int[] tints = {Color.rgb(60, 52, 137), Color.rgb(8, 80, 65), Color.rgb(113, 43, 19), Color.rgb(12, 68, 124), Color.rgb(114, 36, 62), Color.rgb(99, 56, 6)};
+            paint.setColor(tints[Math.abs(name.toLowerCase(Locale.ROOT).hashCode() % tints.length)]);
+            c.drawRoundRect(area, 18, 18, paint);
+            String status = artworkBusy ? "Finding a cover…" : "No cover found";
+            loadSystemLogo();
+            if (systemLogo != null) {
+                // The system's own logo, when bundled, replaces the typed name.
+                float h = Math.min(area.height() * .42f, 170), w = area.width() - 56;
+                drawImage(c, systemLogo, new RectF(area.centerX() - w / 2, area.centerY() - h / 2 - 16,
+                        area.centerX() + w / 2, area.centerY() + h / 2 - 16));
+                centered(c, status, area.centerX(), area.centerY() + h / 2 + 30, 17, Color.argb(180, 255, 255, 255), false);
+                return;
+            }
+            String[] lines = ClientPolicy.plateLines(name);
+            float width = area.width() - 40, size = 76;
+            paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            paint.setTextSize(size);
+            while (size > 26 && paint.measureText(lines[1]) > width) { size -= 2; paint.setTextSize(size); }
+            float middle = area.centerY() + size * .3f;
+            if (!lines[0].isEmpty()) centered(c, lines[0], area.centerX(), middle - size * .9f, 18, Color.argb(200, 255, 255, 255), true);
+            if (paint.measureText(lines[1]) > width) fitted(c, lines[1], area.left + 20, middle, width, size, Color.WHITE, true);
+            else centered(c, lines[1], area.centerX(), middle, size, Color.WHITE, true);
+            centered(c, status, area.centerX(), middle + 44, 17, Color.argb(180, 255, 255, 255), false);
         }
 
         private void cornerMenu(Canvas c) {
@@ -704,10 +1347,34 @@ public class MonitorActivity extends Activity {
             wakeUntil = SystemClock.elapsedRealtime() + 30000;
             if (dimmed) { ui.removeCallbacks(clockTick); ui.post(clockTick); return true; }
             float x = (event.getX() - ox) / scale, y = (event.getY() - oy) / scale;
+            // The SAM logo is a direct control target, independent of the hidden menu.
+            if (page == 0 && online && sam.active) {
+                boolean detailBadge = !immersiveArtwork && detailsLayout();
+                RectF logo = samLogoRect(detailBadge);
+                boolean hit = detailBadge ? x >= logo.left - 16 && x <= logo.right + 130 && y >= logo.top - 20 && y <= 480
+                        : x >= logo.left - 8 && x <= logo.right + 8 && y >= logo.top - 8 && y <= logo.bottom + 80;
+                if (hit) { openSamControls(); return true; }
+            }
             // The visible button is small, with a larger invisible touch target.
-            if (x >= 884 && x <= 960 && y >= 0 && y <= 76) { navigation(); return true; }
+            if ((page != 0 || SystemClock.elapsedRealtime() < menuUntil)
+                    && x >= 884 && x <= 960 && y >= 0 && y <= 76) {
+                menuUntil = 0; navigation(); invalidate(); return true;
+            }
             if (immersiveArtwork) { immersiveArtwork = false; invalidate(); return true; }
-            if (page == 0 && x >= 180 && x <= 780 && y >= 12 && y <= 390) {
+            // First tap only reveals navigation, without opening artwork or a metadata dialog.
+            if (page == 0 && SystemClock.elapsedRealtime() >= menuUntil) {
+                menuUntil = SystemClock.elapsedRealtime() + 8000; invalidate(); return true;
+            }
+            menuUntil = SystemClock.elapsedRealtime() + 8000;
+            boolean details = detailsLayout();
+            if (page == 0 && details && x >= 451 && x <= 936 && y >= 65 && y <= 412 && gameMetadata != null) {
+                String description = gameMetadata.description.isEmpty() ? "No English description in this pack." : gameMetadata.description;
+                new AlertDialog.Builder(MonitorActivity.this).setTitle(game)
+                        .setMessage(gameMetadata.year + " · " + gameMetadata.genre + "\n" + gameMetadata.developer + "\n\n" + description)
+                        .setPositiveButton("Close", null).show();
+                return true;
+            }
+            if (page == 0 && (details ? x >= 12 && x <= 414 && y >= 34 && y <= 446 : x >= 180 && x <= 780 && y >= 12 && y <= 390)) {
                 if (artwork != null) immersiveArtwork = true;
                 else { artworkText = "Looking for artwork…"; requestArtwork(generation, true); }
             }

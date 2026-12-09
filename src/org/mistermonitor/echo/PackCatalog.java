@@ -1,0 +1,112 @@
+package org.mistermonitor.echo;
+
+import java.net.URLEncoder;
+import java.util.*;
+
+/** Published pack metadata and conservative name-based ROM resolution. */
+public final class PackCatalog {
+    public static final class Game {
+        public final String key, name, year, genre, developer, description;
+        Game(String[] row, String description) {
+            key=row[0]; name=ClientPolicy.decodeEntities(row[1]); year=row[2];
+            genre=ClientPolicy.decodeEntities(row[3]); developer=ClientPolicy.decodeEntities(row[4]);
+            this.description=ClientPolicy.decodeEntities(description);
+        }
+    }
+    private final Map<String,String> exact = new HashMap<>(), bare = new HashMap<>();
+    private final Map<String,Game> games = new HashMap<>();
+    private final Set<String> ambiguous = new HashSet<>();
+
+    public PackCatalog(String index, String metadata, String descriptions) {
+        Map<String,String> synopsis = new HashMap<>();
+        for (String line : descriptions.split("\\r?\\n")) {
+            String[] row=line.split("\\t",2);
+            if (row.length==2 && !line.startsWith("#")) synopsis.put(row[0].toLowerCase(Locale.ROOT),row[1]);
+        }
+        for (String line : metadata.split("\\r?\\n")) {
+            String[] row=line.split("\\t",-1);
+            if (row.length<6 || line.startsWith("#")) continue;
+            Game game=new Game(row,synopsis.getOrDefault(row[0].toLowerCase(Locale.ROOT),""));
+            games.put(row[0].toLowerCase(Locale.ROOT),game);
+            exact.put(row[0].toLowerCase(Locale.ROOT),row[0]);
+            addBare(row[0],row[0]); addBare(row[1],row[0]);
+        }
+        for (String line : index.split("\\r?\\n")) {
+            String[] row=line.split("\\t",-1);
+            if(row.length<4 || line.startsWith("#"))continue;
+            exact.put(row[0].toLowerCase(Locale.ROOT),row[3]);
+            addBare(row[0],row[3]);
+        }
+    }
+    private static String normalized(String value) {
+        return ClientPolicy.cleanTitle(value).toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+    private void addBare(String name,String key) {
+        String value=normalized(name), old=bare.get(value);
+        if(old!=null && !old.equalsIgnoreCase(key))ambiguous.add(value);
+        else bare.put(value,key);
+    }
+    public Game resolve(String name,String path) {
+        String file=path.replace('\\','/'); file=file.substring(file.lastIndexOf('/')+1);
+        file=file.replaceFirst("(?i)\\.(zip|mra|chd|cue|bin|iso|nes|sfc|smc|gb|gbc|gba|md|gen|rom)$", "");
+        for(String value:new String[]{file,name}) {
+            String key=exact.get(value.toLowerCase(Locale.ROOT));
+            if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
+        }
+        for(String value:new String[]{name,file}) {
+            String normalized=normalized(value);
+            if(ambiguous.contains(normalized))continue;
+            String key=bare.get(normalized);
+            if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
+        }
+        return null;
+    }
+    public static String base(String system,String style) {
+        String group=group(system);
+        if(group.isEmpty())return "";
+        if(!style.equals("box2d")&&!style.equals("box3d"))throw new IllegalArgumentException("Unsupported cover style");
+        return "https://raw.githubusercontent.com/chipster6502/artworkdb-"+group+"/media-"+style+"/docs/"+system+"/Artwork/";
+    }
+    public static String coverUrl(String system,String style,String key) {
+        try { return base(system,style)+URLEncoder.encode(key,"UTF-8").replace("+","%20")+".jpg"; }
+        catch(java.io.UnsupportedEncodingException impossible){throw new IllegalStateException(impossible);}
+    }
+    public static String system(String raw) {
+        String name=raw.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        for(String folder:SYSTEMS)if(folder.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "").equals(name))return folder;
+        String logo=ClientPolicy.systemLogo(raw);
+        switch(logo){
+            case "gb":case "nintendogameboy":return "GAMEBOY";
+            case "nintendogameboycolor":return "GBC";
+            case "nintendogameboyadvance":return "GBA";
+            case "nintendonesfamicom":return "NES";
+            case "supernintendosuperfamicom":return "SNES";
+            case "megadrive":case "segagenesismegadrive":return "Genesis";
+            case "mastersystem":return "SMS";
+            case "neogeo":return "NEOGEO";
+            case "neogeocd":return "NeoGeo-CD";
+            case "psx":return "PSX";
+            case "pcengine":case "turbografx16pcengine":return "TGFX16";
+            case "segacd":return "MegaCD";
+            case "sega32x":return "S32X";
+            case "n64":return "N64";
+            case "snes":return "SNES";
+            case "nes":return "NES";
+            default:return "";
+        }
+    }
+    private static final String[] SYSTEMS={"3DO","ATARI5200","ATARI7800","AmigaCD32","Arcade","Atari2600","AtariLynx","CD-i","Coleco","FDS","GAMEBOY","GBA","GBC","GameGear","Genesis","Intellivision","Jaguar","MegaCD","N64","NEOGEO","NES","NeoGeo-CD","NeoGeoPocket","NeoGeoPocket-Color","ODYSSEY2","PSX","S32X","SG-1000","SMS","SNES","Satellaview","Saturn","SuperGrafx","TGFX16","TGFX16-CD","VECTREX","VirtualBoy","WonderSwan","WonderSwanColor"};
+    private static String group(String system) {
+        switch(system){
+            case "ATARI5200":case "ATARI7800":case "Atari2600":case "AtariLynx":case "Jaguar":return "atari";
+            case "FDS":case "N64":case "NES":case "SNES":case "Satellaview":return "nintendo-consoles";
+            case "GAMEBOY":case "GBA":case "GBC":return "nintendo-handhelds";
+            case "GameGear":case "Genesis":case "MegaCD":case "S32X":case "SG-1000":case "SMS":case "Saturn":return "sega";
+            case "NEOGEO":case "NeoGeo-CD":case "NeoGeoPocket":case "NeoGeoPocket-Color":return "snk";
+            case "PSX":return "sony";
+            case "Arcade":return "arcade";
+            case "SuperGrafx":case "TGFX16":case "TGFX16-CD":return "nec";
+            default:for(String folder:SYSTEMS)if(folder.equals(system))return "misc";return "";
+        }
+    }
+}

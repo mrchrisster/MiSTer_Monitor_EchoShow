@@ -1,0 +1,97 @@
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 5708d5f..3b8be5a 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -2,6 +2,8 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mistermonitor.echo" android:versionCode="6" android:versionName="0.1.5">
+     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
+     <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
++    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+     <application android:label="MiSTer Monitor" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="true">
+         <activity android:name=".MonitorActivity" android:screenOrientation="landscape" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize">
+             <intent-filter>
+@@ -14,5 +16,11 @@
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>
+         </activity>
++        <receiver android:name=".BootReceiver" android:exported="true">
++            <intent-filter>
++                <action android:name="android.intent.action.BOOT_COMPLETED" />
++                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
++            </intent-filter>
++        </receiver>
+     </application>
+ </manifest>
+diff --git a/src/org/mistermonitor/echo/BootReceiver.java b/src/org/mistermonitor/echo/BootReceiver.java
+new file mode 100644
+index 0000000..5579ba2
+--- /dev/null
++++ b/src/org/mistermonitor/echo/BootReceiver.java
+@@ -0,0 +1,21 @@
++package org.mistermonitor.echo;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++
++/**
++ * Opens the dashboard once Android finishes booting, even when another app is
++ * the Home app. Android 10+ only lets this start an activity if the app is
++ * allowed to "Display over other apps" (granted once, see README).
++ */
++public class BootReceiver extends BroadcastReceiver {
++    @Override public void onReceive(Context context, Intent intent) {
++        String action = intent.getAction();
++        if (!Intent.ACTION_BOOT_COMPLETED.equals(action)
++                && !"android.intent.action.QUICKBOOT_POWERON".equals(action)) return;
++        Intent open = new Intent(context, MonitorActivity.class)
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
++        context.startActivity(open);
++    }
++}
+diff --git a/src/org/mistermonitor/echo/MonitorActivity.java b/src/org/mistermonitor/echo/MonitorActivity.java
+index 3c7ee72..5f30781 100644
+--- a/src/org/mistermonitor/echo/MonitorActivity.java
++++ b/src/org/mistermonitor/echo/MonitorActivity.java
+@@ -88,12 +88,32 @@ public class MonitorActivity extends Activity {
+         prefs = getSharedPreferences("monitor", MODE_PRIVATE);
+         server = prefs.getString("server", "http://192.168.100.133:8081");
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
++        showOverLockScreen();
+         dashboard = new Dashboard();
+         setContentView(dashboard);
+         lastOnline = SystemClock.elapsedRealtime();
+         fullscreen();
+     }
+ 
++    /**
++     * Show the dashboard straight after boot instead of the swipe-up lock screen.
++     * A swipe-only lock is dismissed automatically; a PIN, pattern or password
++     * still has to be entered, so Android's security is never bypassed.
++     */
++    private void showOverLockScreen() {
++        if (android.os.Build.VERSION.SDK_INT >= 27) {
++            setShowWhenLocked(true);
++            setTurnScreenOn(true);
++            android.app.KeyguardManager keyguard = getSystemService(android.app.KeyguardManager.class);
++            if (keyguard != null && keyguard.isKeyguardLocked() && !keyguard.isKeyguardSecure())
++                keyguard.requestDismissKeyguard(this, null);
++        } else {
++            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
++                    | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
++                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
++        }
++    }
++
+     private void fullscreen() {
+         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                 | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+@@ -118,6 +138,7 @@ public class MonitorActivity extends Activity {
+ 
+     @Override protected void onResume() {
+         super.onResume();
++        showOverLockScreen();
+         startWorkers();
+     }
+ 

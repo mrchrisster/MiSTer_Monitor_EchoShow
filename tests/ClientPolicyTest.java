@@ -35,6 +35,45 @@ public final class ClientPolicyTest {
         check(ClientPolicy.cleanTitle("Legend of Zelda, The - A Link to the Past").equals("The Legend of Zelda - A Link to the Past"), "Article before dash subtitle moved");
         check(ClientPolicy.cleanTitle("The King of Fighters").equals("The King of Fighters"), "Natural title unchanged");
         check(ClientPolicy.cleanTitle("Game, The Movie").equals("Game, The Movie"), "Ordinary comma phrase unchanged");
+        check("http://192.168.1.25:8081".equals(ClientPolicy.discoveryAddress("MMON_SERVER_V1:8081", "192.168.1.25")), "Packet source and advertised port");
+        check(ClientPolicy.discoveryAddress("MMON_SERVER_V1:0", "192.168.1.25") == null, "Zero port rejected");
+        check("https://raw.githubusercontent.com/libretro-thumbnails/Philips_-_CD-i/HEAD/Named_Boxarts/Hotel%20Mario%20%28USA%29.png"
+                .equals(ClientPolicy.libretroCoverUrl("CD-i", "/media/usb0/games/CD-i/Hotel Mario (USA).chd")), "libretro CD-i cover URL");
+        check(ClientPolicy.libretroCoverUrl("SNES", "/g/Mario: Lost? (USA).sfc").endsWith("/Mario_%20Lost_%20%28USA%29.png"), "libretro replaces unsafe characters");
+        check(ClientPolicy.libretroCoverUrl("Arcade", "/g/a.mra") == null, "Unmapped system has no libretro URL");
+        check(ClientPolicy.libretroRepo("Commodore 64").equals("Commodore_-_64"), "Non-pack system mapped by core name");
+        check(ClientPolicy.libretroRepo("cdi").equals("Philips_-_CD-i"), "Core key cdi mapped");
+        check(ClientPolicy.systemLogo("Philips CD-i").equals("cdi") && ClientPolicy.systemLogo("cdi").equals("cdi"), "CD-i logo key");
+        check(ClientPolicy.libretroRepo("WonderSwanColor").equals("Bandai_-_WonderSwan_Color"), "Pack folder mapped");
+        check(ClientPolicy.libretroCoverUrl("CD-i", "") == null, "Missing path has no libretro URL");
+        check(ClientPolicy.screenScraperSystem("CD-i") == 133 && ClientPolicy.screenScraperSystem("cdi") == 133, "ScreenScraper CD-i id");
+        check(ClientPolicy.screenScraperSystem("Commodore 64") == 66 && ClientPolicy.screenScraperSystem("SNES") == 4, "ScreenScraper ids");
+        check(ClientPolicy.screenScraperSystem("Unknown thing") == 0, "Unmapped ScreenScraper system");
+        String[] login = {"dev", "dpw", "user", "p&w"};
+        String info = ClientPolicy.screenScraperInfoUrl(login, 133, "Paint School II (USA) (Rev 1).chd", 64083770, "AD9CC969", "", "");
+        check(info.startsWith("https://api.screenscraper.fr/api2/jeuInfos.php?devid=dev&devpassword=dpw"), "Info URL base");
+        check(info.contains("sspassword=p%26w") && info.contains("romnom=Paint+School+II+%28USA%29+%28Rev+1%29.chd")
+                && info.contains("romtaille=64083770") && info.contains("crc=AD9CC969") && !info.contains("md5="), "Info URL params");
+        check(ClientPolicy.sameTitle("Paint School II (USA)", "Paint School 2".replace("2", "II")), "Same title ignores tags");
+        check(!ClientPolicy.sameTitle("Paint School", "Paint School II"), "Different titles differ");
+        check(ClientPolicy.screenScraperRegions("Game (Korea)").get(0).equals("kr"), "ROM region first");
+        check(ClientPolicy.screenScraperRegions("Game (USA, Europe)").subList(0, 2).equals(java.util.Arrays.asList("us", "eu")), "Multiple regions in order");
+        java.util.List<String[]> media = java.util.Arrays.asList(new String[]{"box-2D", "jp", "J2"},
+                new String[]{"box-2D", "us", "U2"}, new String[]{"box-3D", "eu", "E3"});
+        check("U2".equals(ClientPolicy.pickScreenScraperMedia(media, "box2d", ClientPolicy.screenScraperRegions("G (USA)"))), "2D by region");
+        check("E3".equals(ClientPolicy.pickScreenScraperMedia(media, "box3d", ClientPolicy.screenScraperRegions("G (USA)"))), "3D falls back to any region");
+        check(ClientPolicy.pickScreenScraperMedia(java.util.Collections.<String[]>emptyList(), "box2d", ClientPolicy.screenScraperRegions("G")) == null, "No media");
+        check(ClientPolicy.decodeEntities("the &quot;Infanto Ray&quot; &amp; more &#39;x&#39;").equals("the \"Infanto Ray\" & more 'x'"), "HTML entities decoded");
+        check(ClientPolicy.decodeEntities("AT&T").equals("AT&T"), "Bare ampersand kept");
+        check(ClientPolicy.regionTag("Sinnaneun Susjanala 2 (Korea)").equals("Korea"), "Region tag");
+        check(ClientPolicy.regionTag("Burn-Cycle (Disc 1) (The Game)").equals(""), "Disc tag is not a region");
+        check(ClientPolicy.regionTag("Tetris").equals(""), "No tag");
+        check(java.util.Arrays.equals(ClientPolicy.plateLines("Philips CD-i"), new String[]{"PHILIPS", "CD-i"}), "Maker split onto plate line");
+        check(java.util.Arrays.equals(ClientPolicy.plateLines("Neo Geo"), new String[]{"", "Neo Geo"}), "Unknown maker kept whole");
+        check(ClientPolicy.discoveryAddress("MMON_SERVER_V1:65536", "192.168.1.25") == null, "Out of range port rejected");
+        check(ClientPolicy.discoveryAddress("MMON_SERVER_V2:8081", "192.168.1.25") == null, "Unknown protocol rejected");
+        check(ClientPolicy.discoveryAddress("MMON_SERVER_V1:8081/path", "192.168.1.25") == null, "Extra content rejected");
+        check(ClientPolicy.discoveryAddress("MMON_SERVER_V1:8081", "999.168.1.25") == null, "Invalid source rejected");
         System.out.println("Passed " + count + " client-policy checks.");
     }
 }

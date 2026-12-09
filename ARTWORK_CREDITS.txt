@@ -19,5 +19,21 @@ Do not distribute the bundled logo artwork commercially under these terms.
 The used logos and trademarks are copyright of their respective owners.
 No endorsement by the theme authors or trademark owners is implied.
 
-Game covers are supplied by the user's MiSTer artwork installation.
-This APK does not include game cover images.
+The Philips CD-i logo (system_cdi.png) comes from the Batocera-maintained Carbon fork,
+https://github.com/fabricecaruso/es-theme-carbon (art/logos/cdi.svg), under the same
+CC BY-NC-SA terms, converted the same way (white on transparent, fitted to 600 x 180).
+
+Game covers and metadata are downloaded from the published MiSTer artwork
+packs, with the user's installed MiSTer cover as a fallback.
+Pack project: https://github.com/chipster6502/MiSTer_artwork_pack
+The pack project credits ScreenScraper and libretro-thumbnails; provenance
+and actual image style are recorded in each pack's manifest.tsv.
+This APK does not bundle game cover images or game metadata databases.
+Downloaded game artwork and descriptions are not covered by the client's MIT license.
+
+Super Attract Mode wordmark: sourced from mrchrisster/attract_mode:
+https://github.com/mrchrisster/attract_mode/blob/main/Media/mister-sam-logo02.jpg
+Changes: central wordmark extracted with imagegen; game collage and separate
+Powered by MiSTer badge removed, background made transparent.
+The SAM branding asset is separate from the Android client's MIT source license;
+this credit does not establish a separate artwork license from its owner.

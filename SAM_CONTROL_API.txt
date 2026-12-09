@@ -1,0 +1,55 @@
+Android v0.1.8 SAM control contract (proposed; server/SAM implementation required)
+
+The Android popup opens by tapping the SAM badge, or using the corner menu's
+Attract mode controls entry. It only enables actions advertised by the server.
+Older status-only servers remain compatible, with disabled control buttons.
+
+GET /status/snapshot must include its existing timestamp, seq and sam fields.
+Extend sam with:
+  "controls": ["next", "play", "ignore", "pause", "resume"],
+  "paused": false,
+  "remaining_seconds": 150
+Advertise only implemented commands, including on unchanged=true snapshots.
+remaining_seconds is the frozen remaining duration while paused; it may be
+omitted during normal playback. paused=true must keep active=true. Resume must
+publish a revised next_game_at based on the MiSTer's current clock. Do not allow
+the normal selection timer to advance while paused. The game itself keeps running.
+
+POST /control/sam
+Content-Type: application/json; charset=utf-8
+Example:
+{"action":"pause","expected_seq":201,"game_path":"/media/fat/games/example.chd","request_id":"UUID"}
+
+Accepted acknowledgement: HTTP 200, {"ok":true}.
+Only acknowledge after SAM has accepted the command. Updated status is read by
+the normal snapshot poll; Android never fabricates success, pause or resume.
+Use HTTP 409 when inactive, stale, or incompatible with the current SAM state;
+400 for malformed requests; 404/405/501 for unsupported operations; 503 for
+unavailable command transport. Do not advertise unsupported commands.
+
+Implement a validated local command transport between Monitor and SAM. Do not
+edit SAM_state as a substitute for controlling SAM, do not invoke arbitrary
+shell text, and do not use game_path as a shell command. Allowlist actions and
+bound request size. Serialize commands with timer transitions. Compare the
+expected seq and game_path with the current selection and target a verified SAM
+owner PID/start instance; reject stale requests before acting. Deduplicate
+request_id so a repeated request cannot skip two games. The APK sends once and
+does not automatically retry after a timeout. Restrict access to the intended
+trusted network; the existing client uses the configured server connection.
+
+Semantics:
+next: select and launch the next eligible game.
+play: exit SAM via its play-current-game path; preserve game, active=no,
+      game_kept=yes.
+ignore: persist an exclusion for the selected game, then select next; exclusions
+        must apply to future SAM selections, including cached candidate lists.
+        Provide a server/SAM-side way to undo/remove exclusions. The APK confirms
+        before sending; this version does not implement undo management.
+pause: hold the countdown, keep the core/game running, publish paused state.
+resume: continue with the frozen remaining duration, revise next_game_at.
+
+Test valid and stale commands, duplicate IDs, inactive/dead/reused owners,
+selection races, ignored-game persistence, pause beyond the old deadline and
+resume, including unchanged=true snapshots. Preserve existing Monitor routes.
+
+This file specifies client behavior; it is not an installed server patch.

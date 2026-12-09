@@ -1,0 +1,19 @@
+package org.mistermonitor.echo;
+
+import java.util.HashSet;
+import java.util.Set;
+
+/** Only commands explicitly advertised by the connected server may be sent. */
+public final class SamControls {
+    private final Set<String> supported = new HashSet<>();
+    public static boolean known(String action) {
+        return action.equals("next") || action.equals("play") || action.equals("ignore")
+                || action.equals("pause") || action.equals("resume");
+    }
+    public void clear() { supported.clear(); }
+    public void add(String action) { if (known(action)) supported.add(action); }
+    public boolean allows(String action, boolean online, boolean active, boolean busy) {
+        return online && active && !busy && supported.contains(action);
+    }
+    public boolean available() { return !supported.isEmpty(); }
+}
