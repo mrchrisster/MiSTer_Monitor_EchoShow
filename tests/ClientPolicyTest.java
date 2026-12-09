@@ -44,6 +44,9 @@ public final class ClientPolicyTest {
         check(ClientPolicy.nameVariants("Game (USA) (Rev 1) [!]").equals(java.util.Arrays.asList(
                 "Game (USA) (Rev 1) [!]", "Game (USA) (Rev 1)", "Game (USA)", "Game")), "Tags stripped one at a time");
         check(ClientPolicy.nameVariants("Plain").equals(java.util.Arrays.asList("Plain")), "Untagged name has one variant");
+        check(ClientPolicy.nameVariants("Nazo no Murasamejou T+Eng Spinner 8").contains("Nazo no Murasamejou"), "GoodTools translation credit dropped");
+        check(ClientPolicy.nameVariants("Zelda (J) [T+Eng1.1_DvD]").contains("Zelda"), "Bracketed translation tag dropped");
+        check(!ClientPolicy.nameVariants("Tetris").contains(""), "No empty variant");
         java.util.List<String> lr = ClientPolicy.libretroCoverUrls("CD-i", "/g/Paint School II (USA) (Rev 1).chd");
         check(lr.size() == 3 && lr.get(1).endsWith("/Paint%20School%20II%20%28USA%29.png"), "libretro tries stripped names");
         check(ClientPolicy.libretroRepo("Commodore 64").equals("Commodore_-_64"), "Non-pack system mapped by core name");

@@ -31,6 +31,10 @@ public final class PackCatalogTest {
         check(kof.resolve("King of Fighters '99 (Hack) (kof99ka)","")!=null,"Hack resolves through title without leading article");
         check(kof.resolve("Something Else (Hack) (kof99ka)","").key.equals("kof99"),"Clone romset id falls back to its parent");
         check(kof.resolve("Other (zzzz9)","")==null,"Unknown romset id does not guess");
+        PackCatalog fds=new PackCatalog("#n\tc\ts\tk\nNazo no Murasamejou (Japan)\t9a523757\t131000\tNazo no Murasamejou (Japan)\n",
+            "Nazo no Murasamejou (Japan)\tNazo no Murasamejou\t1986\tAdventure\tNintendo\t1\n","");
+        check(fds.resolve("Nazo no Murasamejou T+Eng Spinner 8","/g/FDS/Nazo no Murasamejou T+Eng Spinner 8.fds")!=null,"Translation credit stripped to find the original");
+        check(fds.resolve("Totally renamed","/g/x.fds","9A523757")!=null,"ROM CRC from the server resolves a renamed file");
         check(PackCatalog.system("GAMEBOY").equals("GAMEBOY"),"Canonical folder retained");
         check(PackCatalog.system("Sony PlayStation").equals("PSX"),"PSX friendly system alias");
         check(PackCatalog.system("Nintendo NES/Famicom").equals("NES"),"NES friendly system alias");

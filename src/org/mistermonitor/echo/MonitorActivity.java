@@ -363,7 +363,7 @@ public class MonitorActivity extends Activity {
                     }
                     synchronized (MonitorActivity.this) {
                         if (catalogSystem.equals(packCatalogSystem) && packCatalog != null)
-                            metadata = packCatalog.resolve(requestedGame, requestedPath);
+                            metadata = packCatalog.resolve(requestedGame, requestedPath, rom == null ? "" : rom.optString("crc32"));
                     }
                 }
             } catch (Exception unavailable) { /* Local artwork still works without Internet or a published pack. */ }

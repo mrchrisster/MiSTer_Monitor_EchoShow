@@ -17,6 +17,7 @@ public final class PackCatalog {
     private final Map<String,Game> games = new HashMap<>();
     private final Set<String> ambiguous = new HashSet<>();
     private final Map<String,Set<String>> candidates = new HashMap<>();
+    private final Map<String,String> byCrc = new HashMap<>();
 
     public PackCatalog(String index, String metadata, String descriptions) {
         Map<String,String> synopsis = new HashMap<>();
@@ -36,6 +37,7 @@ public final class PackCatalog {
             String[] row=line.split("\\t",-1);
             if(row.length<4 || line.startsWith("#"))continue;
             exact.put(row[0].toLowerCase(Locale.ROOT),row[3]);
+            if(row[1].matches("[0-9a-fA-F]{8}"))byCrc.put(row[1].toLowerCase(Locale.ROOT),row[3]);
             addBare(row[0],row[3]);
         }
     }
@@ -50,9 +52,16 @@ public final class PackCatalog {
         if(old!=null && !old.equalsIgnoreCase(key))ambiguous.add(value);
         else bare.put(value,key);
     }
-    public Game resolve(String name,String path) {
+    public Game resolve(String name,String path) { return resolve(name,path,""); }
+
+    /** As resolve(name, path), but a ROM CRC from the server (when known) is tried first: it is exact. */
+    public Game resolve(String name,String path,String crc) {
+        if(crc!=null && !crc.isEmpty()) {
+            String key=byCrc.get(crc.toLowerCase(Locale.ROOT));
+            if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
+        }
         String file=path.replace('\\','/'); file=file.substring(file.lastIndexOf('/')+1);
-        file=file.replaceFirst("(?i)\\.(zip|mra|chd|cue|bin|iso|nes|sfc|smc|gb|gbc|gba|md|gen|rom|neo)$", "");
+        file=file.replaceFirst("(?i)\\.(zip|mra|chd|cue|bin|iso|nes|fds|sfc|smc|gb|gbc|gba|md|gen|smd|sms|gg|pce|sgx|32x|a26|a78|lnx|ngp|ngc|ws|wsc|col|int|vec|n64|z64|v64|rom|neo)$", "");
         for(String value:new String[]{file,name}) {
             String key=exact.get(value.toLowerCase(Locale.ROOT));
             if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
@@ -69,17 +78,19 @@ public final class PackCatalog {
                 String key=exact.get(variant.toLowerCase(Locale.ROOT));
                 if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
             }
-        for(String value:new String[]{name,file}) {
-            String normalized=normalized(value);
-            if(ambiguous.contains(normalized)) {
-                // Several regional entries share this title: accept only the one whose tags match the ROM's.
-                Game match=byTags(candidates.get(normalized),value);
-                if(match!=null)return match;
-                continue;
+        for(String value:new String[]{name,file})
+            for(String variant:ClientPolicy.nameVariants(value)) {
+                String normalized=normalized(variant);
+                if(normalized.isEmpty())continue;
+                if(ambiguous.contains(normalized)) {
+                    // Several regional entries share this title: accept only the one whose tags match the ROM's.
+                    Game match=byTags(candidates.get(normalized),value);
+                    if(match!=null)return match;
+                    continue;
+                }
+                String key=bare.get(normalized);
+                if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
             }
-            String key=bare.get(normalized);
-            if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
-        }
         // Last resort for MAME-style clones and hacks: "kof99ka" -> parent "kof99", "mslug3b6" -> "mslug3".
         for(String value:new String[]{name,file}) {
             java.util.regex.Matcher tag=java.util.regex.Pattern.compile("\\(([a-z0-9_]{4,16})\\)\\s*$").matcher(value);

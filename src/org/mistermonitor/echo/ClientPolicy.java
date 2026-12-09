@@ -132,6 +132,17 @@ public final class ClientPolicy {
      * when an exact name is not in a catalogue.
      */
     public static java.util.List<String> nameVariants(String name) {
+        java.util.List<String> out = tagVariants(name);
+        // GoodTools-style translation or hack credits glued onto the title without brackets,
+        // e.g. "Nazo no Murasamejou T+Eng Spinner 8" or "Mario Hack by X": try the title before them.
+        java.util.regex.Matcher credit = java.util.regex.Pattern
+                .compile("\\s+(T[+-][A-Z][A-Za-z]{1,3}\\b|Hack\\b|by\\s).*$").matcher(name.trim());
+        if (credit.find() && credit.start() > 0)
+            for (String v : tagVariants(name.trim().substring(0, credit.start()))) if (!out.contains(v)) out.add(v);
+        return out;
+    }
+
+    private static java.util.List<String> tagVariants(String name) {
         java.util.List<String> out = new java.util.ArrayList<>();
         String value = name.trim();
         java.util.regex.Pattern tail = java.util.regex.Pattern.compile("\\s*(\\([^()]*\\)|\\[[^\\]]*\\])\\s*$");
