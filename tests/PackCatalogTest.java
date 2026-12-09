@@ -26,6 +26,11 @@ public final class PackCatalogTest {
             "shocktro\tShock Troopers\t1997\tShooter\tSaurus\t1-2\nshocktr2\tShock Troopers : 2nd Squad\t1999\tShooter\tSaurus\t1-2\n","");
         PackCatalog.Game troopers=neo.resolve("Shock Troopers (set 1) (shocktro)","/g/NEOGEO/x.zip/Shock Troopers (set 1) (shocktro).neo");
         check(troopers!=null&&troopers.year.equals("1997"),"Romset id in the name resolves an ambiguous title");
+        PackCatalog kof=new PackCatalog("#n\tc\ts\tk\nKing of Fighters '99, The\t\t\tkof99\n",
+            "kof99\tThe King of Fighters '99 : Millennium Battle\t1999\tFighting\tSNK\t1-2\n","");
+        check(kof.resolve("King of Fighters '99 (Hack) (kof99ka)","")!=null,"Hack resolves through title without leading article");
+        check(kof.resolve("Something Else (Hack) (kof99ka)","").key.equals("kof99"),"Clone romset id falls back to its parent");
+        check(kof.resolve("Other (zzzz9)","")==null,"Unknown romset id does not guess");
         check(PackCatalog.system("GAMEBOY").equals("GAMEBOY"),"Canonical folder retained");
         check(PackCatalog.system("Sony PlayStation").equals("PSX"),"PSX friendly system alias");
         check(PackCatalog.system("Nintendo NES/Famicom").equals("NES"),"NES friendly system alias");

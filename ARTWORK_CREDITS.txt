@@ -42,3 +42,7 @@ Changes: central wordmark extracted with imagegen; game collage and separate
 Powered by MiSTer badge removed, background made transparent.
 The SAM branding asset is separate from the Android client's MIT source license;
 this credit does not establish a separate artwork license from its owner.
+
+MiSTer FPGA logo (mister_logo.png, shown while the MiSTer is in its menu): unmodified logo.png from
+https://github.com/MiSTer-devel/Main_MiSTer (repository licensed GPL-3.0). The MiSTer name and logo
+belong to the MiSTer project; no endorsement is implied.

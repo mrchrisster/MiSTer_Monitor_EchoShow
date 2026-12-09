@@ -69,6 +69,9 @@ public class MonitorActivity extends Activity {
     private PackCatalog packCatalog;
     private String packCatalogSystem = "";
     private JSONObject stats, storage, network, achievements;
+    /** The game shown before the MiSTer went back to its menu, for the idle screen. */
+    private Bitmap lastArtwork;
+    private String lastGame = "", lastSystem = "";
     private Bitmap artwork;
     private boolean online, dimmed, immersiveArtwork, settingsOpen;
     private long lastOnline, wakeUntil, nextArtworkAt, nextDetailsAt;
@@ -256,6 +259,9 @@ public class MonitorActivity extends Activity {
                 if (!nextIdentity.equals(identity) || nextSeq != sequence) {
                     identity = nextIdentity;
                     sequence = nextSeq;
+                    if (!rawGame.isEmpty() && !nextGame.equals(rawGame)) {
+                        lastGame = game; lastSystem = core; lastArtwork = artwork;
+                    }
                     core = nextCore;
                     rawGame = nextGame;
                     game = nextGame.isEmpty() ? "Choose a game on your MiSTer" : ClientPolicy.cleanTitle(nextGame);
@@ -870,13 +876,15 @@ public class MonitorActivity extends Activity {
         private final int background = Color.rgb(12, 18, 27), panel = Color.rgb(21, 31, 44);
         private final int muted = Color.rgb(146, 164, 181), accent = Color.rgb(83, 217, 181);
         private float scale, ox, oy, artworkWidth = 360;
-        private Bitmap backdropSource, backdrop, systemLogo, samLogo;
+        private Bitmap backdropSource, backdrop, systemLogo, samLogo, misterLogo;
         private String logoKey = "";
         Dashboard() {
             super(MonitorActivity.this); setContentDescription("MiSTer Monitor dashboard. Tap to reveal options.");
             int resource = getResources().getIdentifier("sam_logo", "drawable", getPackageName());
             BitmapFactory.Options options = new BitmapFactory.Options(); options.inSampleSize = 4;
             samLogo = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource, options);
+            resource = getResources().getIdentifier("mister_logo", "drawable", getPackageName());
+            misterLogo = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource);
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -909,6 +917,7 @@ public class MonitorActivity extends Activity {
         }
 
         private void nowPlaying(Canvas c) {
+            if (online && rawGame.isEmpty()) { idleScreen(c); return; }
             if (backdropSource != artwork) {
                 backdropSource = artwork;
                 if (backdrop != null) backdrop.recycle();
@@ -949,6 +958,42 @@ public class MonitorActivity extends Activity {
             systemBadge(c, false);
             samBadge(c, false);
             if (!online) text(c, "Reconnecting…", 24, 465, 15, muted, false);
+        }
+
+        /** Shown while the MiSTer sits in its menu: clock and date, the last game played, MiSTer status. */
+        private void idleScreen(Canvas c) {
+            Date now = new Date();
+            // MiSTer FPGA logo top-left, then the clock and date under it.
+            if (misterLogo != null) {
+                float h = 120, w = h * misterLogo.getWidth() / misterLogo.getHeight();
+                paint.setColor(Color.WHITE);
+                c.drawBitmap(misterLogo, null, new RectF(40, 40, 40 + w, 40 + h), paint);
+            } else text(c, "MiSTer", 40, 130, 72, Color.WHITE, true);
+            text(c, new SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), 42, 278, 84, Color.WHITE, true);
+            text(c, new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), 46, 322, 24, muted, false);
+            text(c, "In the menu", 46, 364, 20, accent, false);
+            java.util.List<String> status = new java.util.ArrayList<>();
+            if (stats != null) {
+                long seconds = stats.optLong("uptime_seconds");
+                status.add(String.format(Locale.US, "Up %dh %02dm", seconds / 3600, seconds / 60 % 60));
+            }
+            JSONObject sd = storage == null ? null : storage.optJSONObject("sd_card");
+            if (sd != null) status.add(String.format(Locale.US, "SD %.0f GB free", sd.optDouble("free_gb")));
+            if (network != null && !network.optString("ip_address").isEmpty()) status.add(network.optString("ip_address"));
+            if (!status.isEmpty()) fitted(c, android.text.TextUtils.join("  ·  ", status), 46, 440, 420, 18, muted, false);
+            if (lastGame.isEmpty()) return;
+            // Right side: what was played last, so the screen still shows something of the session.
+            text(c, "LAST PLAYED", 540, 58, 15, muted, true);
+            RectF cover = new RectF(540, 76, 916, 356);
+            if (lastArtwork != null) {
+                float factor = Math.min(cover.width() / lastArtwork.getWidth(), cover.height() / lastArtwork.getHeight());
+                float w = lastArtwork.getWidth() * factor, h = lastArtwork.getHeight() * factor;
+                paint.setColor(Color.WHITE);
+                c.drawBitmap(lastArtwork, null, new RectF(cover.left, cover.top, cover.left + w, cover.top + h), paint);
+                cover.bottom = cover.top + h;
+            } else cover.bottom = cover.top;
+            fitted(c, lastGame, 540, cover.bottom + 40, 376, 24, Color.WHITE, true);
+            fitted(c, lastSystem, 540, cover.bottom + 70, 376, 18, muted, false);
         }
 
         /** Top edge of the drawn cover (or plate) in the detailed layout; title and console logo align to it. */

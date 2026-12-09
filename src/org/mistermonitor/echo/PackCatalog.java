@@ -40,7 +40,9 @@ public final class PackCatalog {
         }
     }
     private static String normalized(String value) {
-        return ClientPolicy.cleanTitle(value).toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        // A leading article is dropped so "King of Fighters '99" meets "King of Fighters '99, The".
+        return ClientPolicy.cleanTitle(value).toLowerCase(Locale.ROOT).replaceFirst("^(the|an|a)\\s+", "")
+                .replaceAll("[^\\p{L}\\p{N}]", "");
     }
     private void addBare(String name,String key) {
         String value=normalized(name), old=bare.get(value);
@@ -77,6 +79,13 @@ public final class PackCatalog {
             }
             String key=bare.get(normalized);
             if(key!=null && games.containsKey(key.toLowerCase(Locale.ROOT)))return games.get(key.toLowerCase(Locale.ROOT));
+        }
+        // Last resort for MAME-style clones and hacks: "kof99ka" -> parent "kof99", "mslug3b6" -> "mslug3".
+        for(String value:new String[]{name,file}) {
+            java.util.regex.Matcher tag=java.util.regex.Pattern.compile("\\(([a-z0-9_]{4,16})\\)\\s*$").matcher(value);
+            if(!tag.find())continue;
+            String id=tag.group(1);
+            for(int n=id.length()-1;n>=4;n--)if(games.containsKey(id.substring(0,n)))return games.get(id.substring(0,n));
         }
         return null;
     }
