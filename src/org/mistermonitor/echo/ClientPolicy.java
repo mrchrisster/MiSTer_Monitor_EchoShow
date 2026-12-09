@@ -167,6 +167,10 @@ public final class ClientPolicy {
             if (url != null && !urls.contains(url)) urls.add(url);
             if (urls.size() == 4) break;
         }
+        // No box art anywhere: the game's own title screen, then a screenshot, beats a placeholder.
+        java.util.List<String> boxes = new java.util.ArrayList<>(urls.subList(0, Math.min(3, urls.size())));
+        for (String folder : new String[]{"/Named_Titles/", "/Named_Snaps/"})
+            for (String box : boxes) urls.add(box.replace("/Named_Boxarts/", folder));
         return urls;
     }
 

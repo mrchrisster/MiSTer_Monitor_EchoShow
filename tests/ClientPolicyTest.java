@@ -48,7 +48,8 @@ public final class ClientPolicyTest {
         check(ClientPolicy.nameVariants("Zelda (J) [T+Eng1.1_DvD]").contains("Zelda"), "Bracketed translation tag dropped");
         check(!ClientPolicy.nameVariants("Tetris").contains(""), "No empty variant");
         java.util.List<String> lr = ClientPolicy.libretroCoverUrls("CD-i", "/g/Paint School II (USA) (Rev 1).chd");
-        check(lr.size() == 3 && lr.get(1).endsWith("/Paint%20School%20II%20%28USA%29.png"), "libretro tries stripped names");
+        check(lr.get(1).endsWith("/Named_Boxarts/Paint%20School%20II%20%28USA%29.png"), "libretro tries stripped names");
+        check(lr.get(3).contains("/Named_Titles/") && lr.get(lr.size() - 1).contains("/Named_Snaps/"), "Title screens, then snaps, after box art");
         check(ClientPolicy.libretroRepo("Commodore 64").equals("Commodore_-_64"), "Non-pack system mapped by core name");
         check(ClientPolicy.libretroRepo("cdi").equals("Philips_-_CD-i"), "Core key cdi mapped");
         check(ClientPolicy.systemLogo("Philips CD-i").equals("cdi") && ClientPolicy.systemLogo("cdi").equals("cdi"), "CD-i logo key");

@@ -257,10 +257,18 @@ public class MonitorActivity extends Activity {
                 long nextSeq = snapshot.optLong("seq", -1);
                 // A seq reset can mean a server restart. Revalidate both identity and generation.
                 if (!nextIdentity.equals(identity) || nextSeq != sequence) {
+                    String previousIdentity = identity;
                     identity = nextIdentity;
                     sequence = nextSeq;
                     if (!rawGame.isEmpty() && !nextGame.equals(rawGame)) {
                         lastGame = game; lastSystem = core; lastArtwork = artwork;
+                        // Left before its cover arrived: use any cover already cached for that game.
+                        String style = prefs.getString("cover_style", "box3d");
+                        for (String suffix : new String[]{style, "installed", "extra"}) {
+                            if (lastArtwork != null) break;
+                            File saved = new File(getCacheDir(), ClientPolicy.cacheName(previousIdentity + "\n" + suffix));
+                            if (saved.exists()) lastArtwork = decode(saved);
+                        }
                     }
                     core = nextCore;
                     rawGame = nextGame;
@@ -394,8 +402,10 @@ public class MonitorActivity extends Activity {
                                 cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\nextra"));
                                 if (!force && cache.exists()) image = decode(cache);
                                 message = "Cover from another source";
+                                java.util.List<String> libretro = ClientPolicy.libretroCoverUrls(extra, requestedPath);
                                 if (image == null)
-                                    for (String fallback : ClientPolicy.libretroCoverUrls(extra, requestedPath)) {
+                                    for (String fallback : libretro) {
+                                        if (!fallback.contains("/Named_Boxarts/")) continue;
                                         try { bytes = get(fallback, 8000, MAX_IMAGE_BYTES); message = "libretro thumbnail"; break; }
                                         catch (IOException unavailable) { bytes = null; }
                                     }
@@ -404,6 +414,13 @@ public class MonitorActivity extends Activity {
                                     bytes = screenScraperCover(ssLogin, extra, requestedGame, requestedPath, rom, style);
                                     if (bytes != null) message = "ScreenScraper cover";
                                 }
+                                // Still no box art: the game's title screen or a screenshot from libretro.
+                                if (image == null && bytes == null)
+                                    for (String fallback : libretro) {
+                                        if (fallback.contains("/Named_Boxarts/")) continue;
+                                        try { bytes = get(fallback, 8000, MAX_IMAGE_BYTES); message = "libretro title screen"; break; }
+                                        catch (IOException unavailable) { bytes = null; }
+                                    }
                                 if (image == null && bytes == null) throw missing;
                             }
                         }
@@ -1222,10 +1239,10 @@ public class MonitorActivity extends Activity {
                 long seconds = sam.remainingSeconds(now);
                 String timer = sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
                 int color = !sam.paused && seconds <= 10 ? accent : Color.WHITE;
-                // At the end of the green bar, right-aligned with the cover's right edge; its baseline matches
-                // the bottom of the first A of the slanted "ATTRACT MODE", which sits lowest in the wordmark.
+                // At the end of the green bar, right-aligned with the cover's right edge and sitting on the
+                // bottom edge together with the bar.
                 float w = samTimerWidth(now);
-                text(c, timer, coverRight - w, logo.top + logo.height() * 0.93f, 30, color, true);
+                text(c, timer, coverRight - w, 479, 30, color, true);
                 end = coverRight - w - 14;
             }
             float progress = sam.paused ? -1 : sam.progress(now);
