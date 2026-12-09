@@ -1145,11 +1145,8 @@ public class MonitorActivity extends Activity {
                 long seconds = sam.remainingSeconds(now);
                 String timer = sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
                 int color = !sam.paused && seconds <= 10 ? accent : Color.WHITE;
-                // Centred between the SAM logo and the console logo; its baseline and cap height match the
-                // final E of the slanted "ATTRACT MODE" wordmark.
-                RectF console = consoleLogoRect();
-                float centre = (logo.right + (console == null ? 911 : console.left)) / 2;
-                centered(c, timer, centre, logo.top + logo.height() * 0.67f, 30, color, true);
+                // Just after the SAM logo; its baseline matches the final E of the slanted "ATTRACT MODE".
+                text(c, timer, logo.right + 18, logo.top + logo.height() * 0.67f, 30, color, true);
             }
             float progress = sam.paused ? -1 : sam.progress(now);
             if (progress >= 0) {
