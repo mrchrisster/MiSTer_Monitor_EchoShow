@@ -1000,6 +1000,8 @@ public class MonitorActivity extends Activity {
         private float coverTop = 34;
         /** Left edge of the details text column: 451, or further right when a wide cover needs the room. */
         private float textLeft = 451;
+        /** Right edge of the drawn cover (or plate); the SAM timer right-aligns to it. */
+        private float coverRight = 414;
 
         /** Where the console logo sits in the detailed layout; it is always shown, even beside the no-cover plate. */
         private RectF consoleLogoRect() {
@@ -1039,7 +1041,7 @@ public class MonitorActivity extends Activity {
         }
 
         private void gameDetails(Canvas c) {
-            coverTop = 34; textLeft = 451;
+            coverTop = 34; textLeft = 451; coverRight = 414;
             if (artwork != null) {
                 // Wide boxes (SNES, Mega Drive, ...) may grow into the text column so they use the full
                 // height, as long as at least about 380 px of text width remains.
@@ -1049,6 +1051,7 @@ public class MonitorActivity extends Activity {
                 if (w > 402) { area = new RectF(12, 240 - h / 2, 12 + w, 240 + h / 2); textLeft = 12 + w + 37; }
                 float factor = Math.min(area.width() / artwork.getWidth(), area.height() / artwork.getHeight());
                 coverTop = area.centerY() - artwork.getHeight() * factor / 2;
+                coverRight = area.centerX() + artwork.getWidth() * factor / 2;
                 paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN));
                 drawImage(c, artwork, area);
                 paint.setXfermode(null);
@@ -1219,11 +1222,11 @@ public class MonitorActivity extends Activity {
                 long seconds = sam.remainingSeconds(now);
                 String timer = sam.paused ? "Paused" : String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60);
                 int color = !sam.paused && seconds <= 10 ? accent : Color.WHITE;
-                // Right after the end of the green bar, 18 px before the SAM logo; its baseline matches the
-                // bottom of the first A of the slanted "ATTRACT MODE", which sits lowest in the wordmark.
+                // At the end of the green bar, right-aligned with the cover's right edge; its baseline matches
+                // the bottom of the first A of the slanted "ATTRACT MODE", which sits lowest in the wordmark.
                 float w = samTimerWidth(now);
-                text(c, timer, logo.left - 18 - w, logo.top + logo.height() * 0.93f, 30, color, true);
-                end = logo.left - 18 - w - 14;
+                text(c, timer, coverRight - w, logo.top + logo.height() * 0.93f, 30, color, true);
+                end = coverRight - w - 14;
             }
             float progress = sam.paused ? -1 : sam.progress(now);
             if (progress >= 0) {
@@ -1425,7 +1428,7 @@ public class MonitorActivity extends Activity {
             if (page == 0 && online && sam.active) {
                 boolean detailBadge = !immersiveArtwork && detailsLayout();
                 RectF logo = samLogoRect(detailBadge);
-                boolean hit = detailBadge ? x >= logo.left - 18 - samTimerWidth(SystemClock.elapsedRealtime()) - 8 && x <= logo.right + 16 && y >= logo.top - 20 && y <= 480
+                boolean hit = detailBadge ? x >= coverRight - samTimerWidth(SystemClock.elapsedRealtime()) - 8 && x <= logo.right + 16 && y >= logo.top - 20 && y <= 480
                         : x >= logo.left - 8 && x <= logo.right + 8 && y >= logo.top - 8 && y <= logo.bottom + 80;
                 if (hit) { openSamControls(); return true; }
             }
