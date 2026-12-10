@@ -272,7 +272,9 @@ public class MonitorActivity extends Activity {
                     }
                     core = nextCore;
                     rawGame = nextGame;
-                    game = nextGame.isEmpty() ? "Choose a game on your MiSTer" : ClientPolicy.cleanTitle(ClientPolicy.withoutListNumber(nextGame, gamePath));
+                    String[] listed = ClientPolicy.titleEntry(amigaTitles(), nextGame);
+                    game = nextGame.isEmpty() ? "Choose a game on your MiSTer"
+                            : listed != null ? listed[0] : ClientPolicy.cleanTitle(ClientPolicy.withoutListNumber(nextGame, gamePath));
                     if (game.isEmpty()) game = nextGame;
                     artwork = null;
                     gameMetadata = null;
@@ -377,7 +379,8 @@ public class MonitorActivity extends Activity {
             } catch (Exception unavailable) { /* Local artwork still works without Internet or a published pack. */ }
             // No pack details (DOS, computers, games the packs lack): the game's Wikipedia article, if it has one.
             if (metadata == null && !requestedGame.trim().toLowerCase(java.util.Locale.ROOT).startsWith("demo:")) {
-                try { metadata = wikiDetails(ClientPolicy.cleanTitle(requestedGame), epoch); }
+                String[] listed = ClientPolicy.titleEntry(amigaTitles(), requestedGame);
+                try { metadata = wikiDetails(listed != null ? listed[0] : ClientPolicy.cleanTitle(requestedGame), epoch); }
                 catch (Exception unavailable) { /* Details are optional. */ }
             }
             File cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\n" + style));
@@ -409,6 +412,12 @@ public class MonitorActivity extends Activity {
                                 message = "Cover from another source";
                                 java.util.List<String> libretro = ClientPolicy.libretroCoverUrls(extra, requestedPath);
                                 String repo = ClientPolicy.libretroRepo(extra);
+                                // The translation table names the exact libretro image for SAM's Amiga names.
+                                String[] listed = ClientPolicy.titleEntry(amigaTitles(), requestedGame);
+                                if (listed != null) {
+                                    String url = ClientPolicy.libretroCoverUrl(extra, "/" + listed[1] + ".x");
+                                    if (url != null) { libretro = new java.util.ArrayList<>(libretro); libretro.add(0, url); }
+                                }
                                 if (image == null && !repo.isEmpty() && (ClientPolicy.libretroNeedsTitleIndex(repo) || requestedPath.isEmpty())) {
                                     // DOS thumbnails use free-form titles, and SAM names some games without a file
                                     // (Amiga): match the game and file names against the repository's title list.
@@ -526,6 +535,23 @@ public class MonitorActivity extends Activity {
                     ClientPolicy.wikiDeveloper(extract), extract + " (Wikipedia)");
         }
         return null;
+    }
+
+    private java.util.Map<String, String[]> amigaTitleTable;
+
+    /** SAM Amiga name -> {display title, libretro name}, from res/raw/amiga_titles.tsv; read once. */
+    private synchronized java.util.Map<String, String[]> amigaTitles() {
+        if (amigaTitleTable == null) {
+            try (InputStream in = getResources().openRawResource(getResources().getIdentifier("amiga_titles", "raw", getPackageName()));
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[16384];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                amigaTitleTable = ClientPolicy.titleTable(new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException | RuntimeException unreadable) {
+                amigaTitleTable = new java.util.HashMap<>();
+            }
+        }
+        return amigaTitleTable;
     }
 
     private final java.util.Map<String, java.util.List<String>> libretroTitleCache = new java.util.HashMap<>();

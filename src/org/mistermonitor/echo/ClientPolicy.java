@@ -218,6 +218,8 @@ public final class ClientPolicy {
             String hit = table.get(step[0]);
             if (hit != null) return hit;
         }
+        String spelled = byAbbreviation(exact, query);
+        if (spelled != null) return spelled;
         // Last resort: the one game whose full title ends with the name ("Monkey Island" ->
         // "Secret of Monkey Island, The"). Two or more such games ("Curse of …") is a guess: none.
         if (q.indexOf(' ') > 0) {
@@ -231,6 +233,30 @@ public final class ClientPolicy {
             return found;
         }
         return null;
+    }
+
+    /**
+     * A translation table (res/raw/amiga_titles.tsv): "SAM name TAB display title TAB libretro box-art name"
+     * per line, '#' lines ignored. Keyed by the exact SAM name and by its lower-case form.
+     */
+    public static java.util.Map<String, String[]> titleTable(String tsv) {
+        java.util.Map<String, String[]> table = new java.util.HashMap<>();
+        for (String line : tsv.split("\r?\n")) {
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] cols = line.split("\t");
+            if (cols.length < 3 || cols[0].isEmpty()) continue;
+            String[] entry = {cols[1].trim(), cols[2].trim()};
+            table.put(cols[0], entry);
+            table.putIfAbsent(cols[0].toLowerCase(java.util.Locale.ROOT), entry);
+        }
+        return table;
+    }
+
+    /** {display title, libretro name} for a game name, or null when the table does not list it. */
+    public static String[] titleEntry(java.util.Map<String, String[]> table, String name) {
+        if (table == null || name == null) return null;
+        String[] entry = table.get(name.trim());
+        return entry != null ? entry : table.get(name.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     /** Wikipedia full-text search for a game's article; the first few hits are checked with {@link #wikiAccepts}. */
@@ -308,6 +334,42 @@ public final class ClientPolicy {
         return m.find() ? text.substring(0, m.start() + 1) : text;
     }
 
+    /**
+     * The one title that spells out a capitalised abbreviation in the name: "Graham Gooch WCC" ->
+     * "Graham Gooch World Class Cricket". Other words must match in order and the whole title must be
+     * used; null when the name has no abbreviation or more than one title fits.
+     */
+    private static String byAbbreviation(java.util.Map<String, String> exact, String query) {
+        String raw = query.replaceAll("\\s*[(\\[][^)\\]]*[)\\]]", "").trim();
+        String[] words = raw.split("[^A-Za-z0-9']+");
+        java.util.List<String> pattern = new java.util.ArrayList<>(); // lower-case word, or "#ABC" for an abbreviation
+        boolean any = false;
+        for (String w : words) {
+            if (w.isEmpty()) continue;
+            if (w.matches("[A-Z]{2,5}") && romanNumber(w.toLowerCase(java.util.Locale.ROOT)) == 0) { pattern.add("#" + w.toLowerCase(java.util.Locale.ROOT)); any = true; }
+            else pattern.add(titleKey(w));
+        }
+        if (!any || pattern.size() < 2) return null;
+        String found = null;
+        for (java.util.Map.Entry<String, String> e : exact.entrySet()) {
+            if (!spells(pattern, 0, e.getKey().split(" "), 0)) continue;
+            if (found != null) return null;
+            found = e.getValue();
+        }
+        return found;
+    }
+
+    private static boolean spells(java.util.List<String> pattern, int p, String[] title, int t) {
+        if (p == pattern.size()) return t == title.length;
+        String part = pattern.get(p);
+        if (part.isEmpty()) return spells(pattern, p + 1, title, t);
+        if (!part.startsWith("#")) return t < title.length && title[t].equals(part) && spells(pattern, p + 1, title, t + 1);
+        String letters = part.substring(1);
+        if (t + letters.length() > title.length) return false;
+        for (int i = 0; i < letters.length(); i++) if (title[t + i].isEmpty() || title[t + i].charAt(0) != letters.charAt(i)) return false;
+        return spells(pattern, p + 1, title, t + letters.length());
+    }
+
     private static void keep(java.util.Map<String, String> table, String key, String title) {
         if (key.isEmpty()) return;
         String old = table.get(key);
@@ -326,6 +388,7 @@ public final class ClientPolicy {
     static String titleKey(String title) {
         String s = title.toLowerCase(java.util.Locale.ROOT);
         s = s.replaceAll("\\s*[(\\[][^)\\]]*[)\\]]", "");
+        s = s.replace(" _ ", " & "); // libretro writes "Tom & Jerry" as "Tom _ Jerry"
         s = s.replace("&", " and ");
         s = s.replaceAll(", (the|a|an)$", "");
         s = s.replaceAll("['\u2019]", "");

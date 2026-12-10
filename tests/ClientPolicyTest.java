@@ -109,6 +109,14 @@ public final class ClientPolicyTest {
         check(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList("Secret of Monkey Island, The", "Curse of Monkey Island, The"),
                 "Monkey Island") == null, "Several titles ending with the name: no guess");
         check(!ClientPolicy.wikiAccepts("Monkey Island", "Monkey Island", "Video game series"), "Wiki series rejected");
+        java.util.Map<String, String[]> table = ClientPolicy.titleTable("# header\tx\ty\r\nMonkey Island (OCS)[en]\tThe Secret of Monkey Island\tSecret of Monkey Island, The (Europe)\nbad line\n");
+        check("The Secret of Monkey Island".equals(ClientPolicy.titleEntry(table, "Monkey Island (OCS)[en]")[0])
+                && "Secret of Monkey Island, The (Europe)".equals(ClientPolicy.titleEntry(table, "monkey island (ocs)[en]")[1])
+                && ClientPolicy.titleEntry(table, "Monkey Island 2 (OCS)[en]") == null && ClientPolicy.titleEntry(table, "# header") == null, "Title table");
+        java.util.List<String> gooch =java.util.Arrays.asList("Graham Gooch World Class Cricket",
+                "Graham Gooch World Class Cricket - Test Match Special Edition", "Graham Gooch's Second Innings");
+        check("Graham Gooch World Class Cricket".equals(ClientPolicy.bestLibretroTitle(gooch, "Graham Gooch WCC (OCS)[en]")), "Abbreviation spelled out");
+        check(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList("Super Wonder Boy", "Super World Bowling"), "Super WB") == null, "Ambiguous abbreviation: no guess");
         check(ClientPolicy.wikiAccepts("Elder Scrolls II","The Elder Scrolls II: Daggerfall", "1996 video game"), "Wiki main title");
         check(!ClientPolicy.wikiAccepts("Legend of Kyrandia - Book 2", "The Legend of Kyrandia", "1992 video game"), "Wiki sequel number required");
         check(!ClientPolicy.wikiAccepts("Dune", "Dune (novel)", "1965 novel by Frank Herbert"), "Wiki non-game rejected");
