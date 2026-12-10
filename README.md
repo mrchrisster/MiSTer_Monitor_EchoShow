@@ -32,14 +32,46 @@ Validation: existing policy, UDP discovery, pack catalog and SAM timing tests pa
 signature verification pass. No physical-device UI or live command API validation
 has been possible for this release. No remote server modification is bundled.
 
-## Install
+## Setup
+
+Setup has two parts: the MiSTer Monitor **server** on the MiSTer, and this app on the Echo Show. The app is only a display: it shows nothing until the server is running.
+
+### 1. MiSTer: install and start the server
+
+1. In *Update All*, enable **MiSTer Monitor** (**Settings → Tools & Scripts**, Update All 2.10 or newer), or install it from *MiSTer Companion*'s **Install Center**. Optionally enable the artwork packs under **Settings → Extra Content → Game Artwork DBs**. Run the update.
+2. **Then run `MiSTer_Monitor` once from the MiSTer's Scripts menu.** Downloading the files is not enough. Running the script turns on auto-start at boot, sets `log_file_entry=1` in `MiSTer.ini` (without it the server can't see which game is loaded), and starts the server. Running it again later is safe and restarts the server.
+3. Check the server from any computer on the same network: open `http://<MISTER_IP>:8081/status/snapshot` in a browser. It should show a short JSON reply with `core` and `game`. If the page doesn't load, the server isn't running; see *Troubleshooting* below.
+
+See the server's own guide for details: https://github.com/chipster6502/MiSTer_monitor/blob/main/docs/installation.md
+
+### 2. Echo Show: install the app
 
 1. Copy `MiSTer-Monitor-EchoShow-v0.1.9.apk` to the Echo Show, open it in a file manager, and allow that file manager to install unknown apps if Android asks.
 2. Open **MiSTer Monitor**. On a fresh install, it discovers the server on your local network; there is no default IP address.
 3. Use **Settings** to change the IP or port. Keep the Echo Show and MiSTer on the same network.
 4. Tap the screen once to reveal the options button. While it is visible, tap the artwork to fill the screen, or tap the details to read the full description. Tap again to leave artwork-only mode.
 
-Alternatively, with network ADB enabled and the device authorized (replace `<ECHO_SHOW_IP>` with the display's current IP):
+### 3. Echo Show: make it a dedicated display
+
+- **Screen lock: None or Swipe.** In Android Settings → Security → Screen lock. The app shows over a swipe lock and dismisses it by itself, but a PIN, pattern or password stays up until someone unlocks it, and the app pauses while it is covered.
+- **Open after boot and as Home app:** see *Start automatically after boot* below (two ADB commands, or **Choose Home app** in the app's menu).
+- Power the Echo from the MiSTer's USB if you want it to switch on and off with the MiSTer.
+
+### Troubleshooting
+
+| What you see | Check |
+| --- | --- |
+| The app keeps searching or shows offline | Open `http://<MISTER_IP>:8081/status/snapshot` from a PC. No answer means the server isn't running: run `MiSTer_Monitor` from the MiSTer's Scripts menu. If it stops again after a reboot, run it once more so it re-enables auto-start. |
+| The server answers, but the app doesn't find it | UDP discovery needs both devices on the same network without guest Wi-Fi isolation or VLANs between them. Enter the MiSTer's IP in the app's Settings instead. |
+| The game title shows, but nothing changes when you load games | `log_file_entry=1` is missing from `MiSTer.ini`: run `MiSTer_Monitor` from the Scripts menu again. |
+| After a reboot the Echo shows its lock screen or launcher instead of the app | The app can't open itself at boot without two permissions: run the two commands under *Start automatically after boot*. A swipe lock is dismissed by the app; a PIN, pattern or password is not, so set the screen lock to None or Swipe. |
+| No covers for some games | Enable the artwork packs in Update All. The app also tries online sources; see *Artwork and slow lookups*. |
+| No SAM badge or countdown | These need an extra hook in the Monitor server that isn't part of the upstream server or of this repo yet. Everything else works without it. A Monitor update also removes the hook. |
+| Nothing answers on the MiSTer at all (no SSH, no FTP, no port 8081), but it still answers ping | The MiSTer's Linux side is stuck. Switch the MiSTer off and on. |
+
+### Install over ADB
+
+With network ADB enabled and the device authorized (replace `<ECHO_SHOW_IP>` with the display's current IP):
 
 ```powershell
 adb connect <ECHO_SHOW_IP>:5555
