@@ -102,9 +102,14 @@ public class MonitorActivity extends Activity {
         refreshSamDialog();
     }
 
+    /** Game-detail fields default to on, so a fresh install opens in the details layout. */
+    private boolean detail(String key) {
+        return prefs.getBoolean(key, true);
+    }
+
     private boolean detailsLayout() {
-        return prefs.getBoolean("show_year", false) || prefs.getBoolean("show_genre", false)
-                || prefs.getBoolean("show_developer", false) || prefs.getBoolean("show_description", false);
+        return detail("show_year") || detail("show_genre")
+                || detail("show_developer") || detail("show_description");
     }
 
     private final Runnable clockTick = new Runnable() {
@@ -844,7 +849,7 @@ public class MonitorActivity extends Activity {
         Switch[] details = new Switch[4];
         for (int i = 0; i < details.length; i++) {
             details[i] = new Switch(this); details[i].setText(detailLabels[i]);
-            details[i].setChecked(prefs.getBoolean(detailKeys[i], false));
+            details[i].setChecked(detail(detailKeys[i]));
         }
         boolean[] syncing = {false};
         Runnable syncLayout = () -> {
@@ -1203,9 +1208,9 @@ public class MonitorActivity extends Activity {
             // Year, genre and developer read as one line under the title, beside the console logo.
             java.util.List<String> facts = new java.util.ArrayList<>();
             String genre = gameMetadata.genre.equalsIgnoreCase("Role Playing Game") ? "Role-playing" : gameMetadata.genre;
-            if (prefs.getBoolean("show_year", false) && !gameMetadata.year.isEmpty()) facts.add(gameMetadata.year);
-            if (prefs.getBoolean("show_genre", false) && !genre.isEmpty()) facts.add(genre);
-            if (prefs.getBoolean("show_developer", false) && !gameMetadata.developer.isEmpty()) facts.add(gameMetadata.developer);
+            if (detail("show_year") && !gameMetadata.year.isEmpty()) facts.add(gameMetadata.year);
+            if (detail("show_genre") && !genre.isEmpty()) facts.add(genre);
+            if (detail("show_developer") && !gameMetadata.developer.isEmpty()) facts.add(gameMetadata.developer);
             if (!facts.isEmpty()) {
                 y += 8;
                 String remaining = android.text.TextUtils.join("  ·  ", facts);
@@ -1229,7 +1234,7 @@ public class MonitorActivity extends Activity {
             }
             if (logo != null) y = Math.max(y, logo.bottom + 22);
             y += 18;
-            if (prefs.getBoolean("show_description", false)) {
+            if (detail("show_description")) {
                 String description = gameMetadata.description.isEmpty() ? "No English description in this pack." : gameMetadata.description;
                 int maxLines = Math.max(0, (int) ((bottom - y) / 27) + 1);
                 wrapped(c, description, textLeft, y, 911 - textLeft, 19, 27, maxLines, Color.rgb(219, 219, 225), false);

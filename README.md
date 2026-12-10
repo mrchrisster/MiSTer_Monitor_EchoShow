@@ -66,7 +66,9 @@ adb -s <ECHO_SHOW_IP>:5555 shell appops set org.mistermonitor.echo SYSTEM_ALERT_
 adb -s <ECHO_SHOW_IP>:5555 shell cmd role add-role-holder android.app.role.HOME org.mistermonitor.echo
 ```
 
-Use a swipe-only (or no) screen lock: the app dismisses a swipe lock itself, but never a PIN, pattern or password.
+Turn the lock screen off (`adb shell locksettings set-disabled true`, which only works with no PIN, pattern or password set). On LineageOS 18.1 even a swipe-only lock reports itself as secure, so the app stays behind it. The app never bypasses a PIN, pattern or password.
+
+For a complete first-time setup of a new MiSTer and Echo Show, see [docs/SETUP.md](docs/SETUP.md).
 
 To keep network ADB on across reboots on LineageOS (it switches itself off at boot), and to stop Android forgetting the authorized PC after seven days:
 
