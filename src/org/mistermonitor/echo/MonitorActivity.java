@@ -1107,6 +1107,8 @@ public class MonitorActivity extends Activity {
                 drawCover(c, backdrop, new RectF(0, 0, 960, 480));
                 paint.setColor(Color.argb(190, 0, 0, 0)); c.drawRect(0, 0, 960, 480, paint);
             }
+            // The details layout has its own commercial screen (commercialDetails); the big animated SAM logo
+            // is for the centred layout.
             if (detailsLayout()) {
                 gameDetails(c);
                 systemBadge(c, true);
@@ -1120,7 +1122,8 @@ public class MonitorActivity extends Activity {
             int count = Math.min(3, lines.size());
             float titleHeight = count * size * 1.12f;
             float coverBottom = 480 - 24 - titleHeight - 22;
-            if (artwork != null) {
+            if (commercial()) commercialLogo(c, new RectF(120, 40, 840, coverBottom - 10));
+            else if (artwork != null) {
                 paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN));
                 drawImage(c, artwork, new RectF(180, 12, 780, coverBottom));
                 paint.setXfermode(null);
@@ -1129,15 +1132,51 @@ public class MonitorActivity extends Activity {
                 centered(c, "Ready when you are", 480, 200, 28, Color.WHITE, false);
                 centered(c, artworkBusy ? "Finding a cover…" : artworkText, 480, 236, 18, muted, false);
             } else systemPlate(c, new RectF(300, 24, 660, coverBottom));
-            commercialTag(c, 24, 92);
+            commercialTag(c, 24, commercial() ? 24 : 92);
             for (int i = 0; i < count; i++) {
                 String line = lines.get(i);
                 if (i == count - 1 && lines.size() > count) line += "…";
                 centered(c, line, 480, coverBottom + 22 + size * .85f + i * size * 1.12f, size, Color.WHITE, true);
             }
-            systemBadge(c, false);
+            if (!commercial()) systemBadge(c, false);
             samBadge(c, false);
             if (!online) text(c, "Reconnecting…", 24, 465, 15, muted, false);
+        }
+
+        private Bitmap bigSamLogo;
+
+        /** SAM is playing a TV commercial (SAM video mode): the big SAM logo replaces cover and console logo. */
+        private boolean commercial() { return online && sam.video(); }
+
+        /** The Super Attract Mode logo, large, with a slow pulse and a light sweeping across it. */
+        private void commercialLogo(Canvas c, RectF area) {
+            if (bigSamLogo == null) {
+                int resource = getResources().getIdentifier("sam_logo", "drawable", getPackageName());
+                BitmapFactory.Options options = new BitmapFactory.Options(); options.inSampleSize = 2;
+                bigSamLogo = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource, options);
+                if (bigSamLogo == null) return;
+            }
+            long t = SystemClock.elapsedRealtime();
+            float pulse = 0.94f + 0.06f * (float) (0.5 + 0.5 * Math.cos((t % 3000) / 3000.0 * 2 * Math.PI));
+            float factor = Math.min(area.width() / bigSamLogo.getWidth(), area.height() / bigSamLogo.getHeight()) * pulse;
+            float w = bigSamLogo.getWidth() * factor, h = bigSamLogo.getHeight() * factor;
+            RectF r = new RectF(area.centerX() - w / 2, area.centerY() - h / 2, area.centerX() + w / 2, area.centerY() + h / 2);
+            int layer = c.saveLayer(r, null);
+            paint.setColor(Color.WHITE);
+            c.drawBitmap(bigSamLogo, null, r, paint);
+            // A light band crosses the logo in 1.4 s, then rests until the next 4 s cycle.
+            float phase = (t % 4000) / 1400f;
+            if (phase < 1) {
+                float x = r.left - 0.25f * r.width() + phase * 1.5f * r.width();
+                paint.setShader(new android.graphics.LinearGradient(x - 70, r.top, x + 70, r.bottom,
+                        new int[]{Color.TRANSPARENT, Color.argb(170, 255, 255, 255), Color.TRANSPARENT}, null,
+                        android.graphics.Shader.TileMode.CLAMP));
+                paint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP));
+                c.drawRect(r, paint);
+                paint.setShader(null); paint.setXfermode(null);
+            }
+            c.restoreToCount(layer);
+            postInvalidateDelayed(33);
         }
 
         /** Shown while the MiSTer sits in its menu: clock and date, the last game played, MiSTer status. */
