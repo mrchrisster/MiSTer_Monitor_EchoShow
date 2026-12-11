@@ -67,8 +67,13 @@ public final class ClientPolicy {
         return stripped.isEmpty() ? title : stripped;
     }
 
+    /** Drops a " - Translated ..." note that sits outside brackets, keeping any tags after it. */
+    static String dropTranslationNote(String name) {
+        return name.replaceFirst("(?i)\\s+-\\s+(?:english\\s+)?(?:re)?translat(?:ed|ion)\\b[^()\\[\\]]*", " ").trim().replaceAll("\\s{2,}", " ");
+    }
+
     public static String cleanTitle(String title) {
-        String cleaned = title.replaceAll("\\s*\\([^)]*\\)|\\s*\\[[^]]*\\]", "").trim();
+        String cleaned = dropTranslationNote(title).replaceAll("\\s*\\([^)]*\\)|\\s*\\[[^]]*\\]", "").trim();
         // Catalogues sort articles after the name; only change the displayed title.
         java.util.regex.Matcher article = java.util.regex.Pattern.compile(
                 "(?i)^(.+?),\\s*(The|An|A)(?=\\s*(?:$|:|[-–—]))").matcher(cleaned);
@@ -159,7 +164,9 @@ public final class ClientPolicy {
      * its cover through the repository's title list and {@link #bestLibretroTitle}.
      */
     public static boolean libretroNeedsTitleIndex(String repo) {
-        return "DOS".equals(repo);
+        // MiSTer launches DOS and X68000 games from MGL files named after the bare title, while
+        // libretro names them free-form (DOS) or TOSEC-style ("Title (1990)(Maker)(Disk 1 of 2)").
+        return "DOS".equals(repo) || "Sharp_-_X68000".equals(repo);
     }
 
     /** SHA of a folder ("Named_Boxarts") in a GitHub git/trees listing; empty when absent. */
@@ -250,6 +257,34 @@ public final class ClientPolicy {
             table.putIfAbsent(cols[0].toLowerCase(java.util.Locale.ROOT), entry);
         }
         return table;
+    }
+
+    /**
+     * A per-system game table (res/raw/x68000_games.tsv, from LaunchBox), keyed by the MiSTer MGL name:
+     * {title, year, genre, developer, box image, box kind, title-screen image, description}.
+     */
+    public static java.util.Map<String, String[]> gameTable(String tsv) {
+        java.util.Map<String, String[]> table = new java.util.HashMap<>();
+        for (String line : tsv.split("\r?\n")) {
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] cols = line.split("\t", -1);
+            if (cols.length < 9 || cols[0].isEmpty()) continue;
+            String[] entry = java.util.Arrays.copyOfRange(cols, 1, 9);
+            table.put(cols[0], entry);
+            table.putIfAbsent(cols[0].toLowerCase(java.util.Locale.ROOT), entry);
+        }
+        return table;
+    }
+
+    /** Whether a system's games are described by the bundled LaunchBox table. */
+    public static boolean hasGameTable(String system) {
+        return "x68000".equals(systemLogo(system == null ? "" : system));
+    }
+
+    /** A LaunchBox Games Database image by file name; null for none. */
+    public static String launchBoxImageUrl(String file) {
+        if (file == null || file.isEmpty() || !file.matches("[A-Za-z0-9._-]+")) return null;
+        return "https://images.launchbox-app.com/" + file;
     }
 
     /** {display title, libretro name} for a game name, or null when the table does not list it. */
@@ -432,6 +467,10 @@ public final class ClientPolicy {
                 .compile("\\s+(T[+-][A-Z][A-Za-z]{1,3}\\b|Hack\\b|by\\s).*$").matcher(name.trim());
         if (credit.find() && credit.start() > 0)
             for (String v : tagVariants(name.trim().substring(0, credit.start()))) if (!out.contains(v)) out.add(v);
+        // Translation note glued on with a dash, before the tags: "Battle Blues - Translated (Korea)".
+        String untranslated = dropTranslationNote(name.trim());
+        if (!untranslated.equals(name.trim()))
+            for (String v : tagVariants(untranslated)) if (!out.contains(v)) out.add(v);
         return out;
     }
 
@@ -622,6 +661,7 @@ public final class ClientPolicy {
             case "gameboycolor": return "gbc";
             case "gameboyadvance": return "gba";
             case "playstation": case "sonyplaystation": return "psx";
+            case "sharpx68000": case "x68k": return "x68000";
             case "turbografx16": case "turbografx": case "pce": case "tgfx16": case "turbografx16pcengine":
             case "tgfx16cd": case "pcenginecd": case "turbografxcd": case "turbografx16cdpcenginecd": return "pcengine";
             case "nintendonesfamicom": return "nes";
@@ -644,6 +684,24 @@ public final class ClientPolicy {
             case "megacd": return "segacd";
             case "32x": return "sega32x";
             case "philipscdi": case "cdimono1": return "cdi";
+            case "panasonic3do": case "3dointeractivemultiplayer": return "3do";
+            case "atarijaguar": return "jaguar";
+            case "atari5200supersystem": return "atari5200";
+            case "mattelintellivision": return "intellivision";
+            case "gcevectrex": return "vectrex";
+            case "sg1000": case "segasg1000": return "sg1000";
+            case "nintendovirtualboy": case "vb": return "virtualboy";
+            case "bandaiwonderswan": case "ws": return "wonderswan";
+            case "bandaiwonderswancolor": case "wsc": return "wonderswancolor";
+            case "neogeopocket": case "snkneogeopocket": return "ngp";
+            case "neogeopocketcolor": case "snkneogeopocketcolor": case "ngpc": return "ngpc";
+            case "cd32": case "commodoreamigacd32": return "amigacd32";
+            case "odyssey2": case "magnavoxodyssey2": case "videopac": case "philipsvideopac": return "odyssey2";
+            case "pcenginesupergrafx": case "sgx": return "supergrafx";
+            case "vic20": case "commodorevic20": return "vic20";
+            case "msx1": case "msx2": case "msx2plus": return "msx";
+            case "satellaview": return "snes";
+            case "sgb": case "supergameboy": return "gb";
             case "ao486": case "pcdos": case "msdos": case "pc486dx100": return "dos";
             default: return key;
         }

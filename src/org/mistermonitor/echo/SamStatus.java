@@ -6,13 +6,22 @@ public final class SamStatus {
     public boolean paused;
     /** HTTP SAM mode: attract, m82, roulette or video (TV commercial playback). */
     public String mode = "";
+    /** The TV commercial samd is playing (mode video): its title, the advertised system and the video file. */
+    public String commercialTitle = "", commercialSystem = "", commercialPath = "";
+    /** What a control command must name, as the server advertises it (a file, or samd:<start> without one). */
+    public String target = "";
+    /** M82 mode: the kiosk's 12 slot names, the playing slot (or, on the kiosk menu, the next one; -1 unknown). */
+    public String[] m82Slots = new String[0];
+    public int m82Slot = -1;
+    /** True while the M82 kiosk menu ROM runs between games. */
+    public boolean m82Kiosk;
     private int total;
     private double pausedRemaining;
     private double deadline = Double.NaN, serverTime = Double.NaN, remaining;
     private long receivedAt;
 
     public void clear() {
-        active = false; paused = false; mode = ""; total = 0; deadline = serverTime = Double.NaN; remaining = 0;
+        active = false; paused = false; mode = ""; commercialTitle = commercialSystem = commercialPath = target = ""; m82Slots = new String[0]; m82Slot = -1; m82Kiosk = false; total = 0; deadline = serverTime = Double.NaN; remaining = 0;
     }
 
     public void update(boolean enabled, double nextGameAt, double timestamp, long monotonicNow) {
@@ -36,6 +45,15 @@ public final class SamStatus {
     }
 
     public boolean video() { return active && "video".equals(mode); }
+
+    /** M82 mode with a known lineup. */
+    public boolean m82() { return active && "m82".equals(mode) && m82Slots.length > 0; }
+
+    public void setM82(String[] slots, int slot, boolean kiosk) {
+        m82Slots = slots == null ? new String[0] : slots;
+        m82Slot = slot >= 0 && slot < m82Slots.length ? slot : -1;
+        m82Kiosk = kiosk && m82Slots.length > 0;
+    }
 
     /** Elapsed share of the current game's timer, 0..1; -1 when unknown. */
     public float progress(long monotonicNow) {

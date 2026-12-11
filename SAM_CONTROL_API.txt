@@ -6,7 +6,7 @@ Older status-only servers remain compatible, with disabled control buttons.
 
 GET /status/snapshot must include its existing timestamp, seq and sam fields.
 Extend sam with:
-  "controls": ["next", "play", "ignore", "pause", "resume"],
+  "controls": ["next", "prev", "play", "ignore", "pause", "resume"],
   "paused": false,
   "remaining_seconds": 150
 Advertise only implemented commands, including on unchanged=true snapshots.
@@ -14,6 +14,30 @@ remaining_seconds is the frozen remaining duration while paused; it may be
 omitted during normal playback. paused=true must keep active=true. Resume must
 publish a revised next_game_at based on the MiSTer's current clock. Do not allow
 the normal selection timer to advance while paused. The game itself keeps running.
+
+TV commercials (samd, mode "commercials"): samd plays a video on the H264 core
+between games without updating /tmp/SAM_state, so the snapshot's core is H264
+and its game is still the previous one. During a commercial sam carries:
+  "mode": "video",
+  "commercial": {"title": "Croc 2 Back In Action", "system": "PSX",
+                 "path": "/media/fat/video/PSX-Croc 2 Back In Action.avi"},
+  "gametimer": 32, "next_game_at": <samd's start time + the video's length>
+The length is read from the video file's header (AVI avih, MP4 mvhd); when it is
+unknown, next_game_at is null and no countdown is shown.
+
+M82 (samd mode "m82"): sam carries the kiosk lineup, read from
+SAM_Gamelists/m82_list.txt (12 slots):
+  "m82": {"slots": ["Legend of Zelda", ...], "slot": 4, "kiosk": false}
+slot is the playing game's slot (the longest slot name its title contains), -1 if
+none. While the M82 kiosk menu ROM runs between games, kiosk is true and slot is the
+next one (after samd's prev_game). The Echo lights that slot in the bottom row and
+shows the lineup screen during the kiosk ROM.
+
+Command target: sam.target names what a command's game_path must be. It is
+samd's file (a game or a commercial video), or "samd:<start time>" for games samd
+launches without a file (Amiga). The server compares game_path with sam.target
+when it is advertised, else with the snapshot's game_path; clients without
+target support keep sending game_path.
 
 POST /control/sam
 Content-Type: application/json; charset=utf-8
@@ -39,6 +63,8 @@ trusted network; the existing client uses the configured server connection.
 
 Semantics:
 next: select and launch the next eligible game.
+prev: relaunch the game SAM showed before this one (samd remembers the last 20;
+      each press goes one further back). Requires samd from SAM's test branch.
 play: exit SAM via its play-current-game path; preserve game, active=no,
       game_kept=yes.
 ignore: persist an exclusion for the selected game, then select next; exclusions

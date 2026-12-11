@@ -136,6 +136,17 @@ for the ADB port, for example on macOS:
 for i in $(seq 1 254); do (nc -z -G 1 192.168.0.$i 5555 2>/dev/null && echo 192.168.0.$i) & done; wait
 ```
 
+**`adb connect` says "No route to host", or the Echo shows as `offline`, but it answers ping.**
+The computer's adb background server is stuck (seen on macOS after sleep or a network change).
+Network ADB on the Echo is still on: check with `nc -z <ECHO_SHOW_IP> 5555`. Restart adb:
+
+```bash
+adb kill-server
+```
+
+Then `adb connect` again. The Echo needs no change. **Wireless debugging** in Developer options is a
+different feature (pairing code, random port), not needed here; turning it on or off doesn't matter.
+
 **Port 8081 is closed on the MiSTer.** The server was installed but never started: run the script
 once (step 1.2). If it still doesn't answer, start it by hand to see the error:
 

@@ -32,6 +32,19 @@ RetroPie es-theme-carbon (segacd, megadrive, atarilynx, c64, gba) and the Batoce
 (colecovision). Only the bright or dark strokes are kept as white, as appropriate for each logo.
 The Neo Geo CD logo (system_neogeocd.png) comes from the same Batocera Carbon fork
 (art/logos/neogeocd.svg), converted the same way.
+The Sharp X68000 logo (system_x68000.png) comes from the same Batocera Carbon fork
+(art/logos/x68000.svg), rendered in its original red, 600 px wide.
+The 3DO, Atari 5200, Atari Jaguar, Intellivision, MSX, Neo Geo Pocket, Neo Geo Pocket Color,
+Odyssey 2, Sega SG-1000, SuperGrafx, Vectrex, Commodore VIC-20, Virtual Boy, WonderSwan,
+WonderSwan Color and Amiga CD32 logos come from the same Batocera Carbon fork
+(art/logos/3do, atari5200, atarijaguar, intellivision, msx, ngp, ngpc, odyssey2, sg-1000,
+supergrafx, vectrex, vic20, virtualboy, wonderswan, wonderswancolor, amigacd32 .svg), rendered
+in their original colours, trimmed and fitted to 600 x 180. In the Neo Geo Pocket Color and
+Amiga CD32 logos the near-black lettering was changed to white so it reads on the dark background.
+
+The M82 unit picture (m82_unit.png) is a photo supplied by the project owner, with its white
+background removed. Its original source and license are not recorded yet; confirm them before
+redistributing the APK.
 
 Game covers and metadata are downloaded from the published MiSTer artwork
 packs, with the user's installed MiSTer cover as a fallback.
@@ -56,3 +69,11 @@ Games with no details in the packs (DOS games, computers, some console games) ma
 the lead paragraph of their English Wikipedia article, fetched at run time and marked
 "(Wikipedia)". That text is by Wikipedia contributors under CC BY-SA 4.0
 (https://creativecommons.org/licenses/by-sa/4.0/); the app does not bundle it.
+
+Sharp X68000 games: covers, title screens and details come from the LaunchBox Games
+Database (https://gamesdb.launchbox-app.com), a community-built database. The app bundles a
+table (res/raw/x68000_games.tsv) with each game's title, year, genre, developer, description
+and image file names; descriptions are shown marked "(LaunchBox)". Images are not bundled:
+they are fetched at run time from images.launchbox-app.com. The database publishes no formal
+license; its text and images belong to their contributors and rights holders. Box art and
+title screens are copyright of the games' publishers.

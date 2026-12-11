@@ -7,7 +7,7 @@ import java.util.Set;
 public final class SamControls {
     private final Set<String> supported = new HashSet<>();
     public static boolean known(String action) {
-        return action.equals("next") || action.equals("play") || action.equals("ignore")
+        return action.equals("next") || action.equals("prev") || action.equals("play") || action.equals("ignore")
                 || action.equals("pause") || action.equals("resume");
     }
     public void clear() { supported.clear(); }

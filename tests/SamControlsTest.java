@@ -13,6 +13,8 @@ public final class SamControlsTest {
         check(!commands.allows("next", false, true, false));
         check(!commands.allows("next", true, false, false));
         check(!commands.allows("next", true, true, true));
+        check(!commands.allows("prev", true, true, false));
+        commands.add("prev"); check(commands.allows("prev", true, true, false));
         commands.clear(); check(!commands.available());
         SamStatus sam = new SamStatus(); sam.update(true, 1180, 1000, 10000);
         sam.setPaused(true, 150, 10000); check(sam.remainingSeconds(50000) == 150);

@@ -25,7 +25,7 @@ See `docs/HANDOFF.md` for the history of the current work and the open task list
 - `ServerDiscovery`, `PackCatalog`, `SamStatus`, `SamControls`, `SamControlHttp`: discovery, artwork packs and
   attract-mode (SAM) controls; see `SAM_CONTROL_API.txt`.
 - `tests/*Test.java`: plain `main()` tests, no JUnit (ClientPolicy, ServerDiscovery, PackCatalog, SamStatus, SamControls).
-- `res/drawable-nodpi/system_*.png`: 25 system logos (Carbon theme; CD-i from the Batocera Carbon fork, CC BY-NC-SA; see ARTWORK_CREDITS.txt).
+- `res/drawable-nodpi/system_*.png`: 44 system logos (Carbon theme; CD-i, X68000, 3DO and others from the Batocera Carbon fork, CC BY-NC-SA; see ARTWORK_CREDITS.txt).
 - `build.py`: builds the APK **without Gradle**: javac/ECJ → aapt2 → D8 → zipalign → apksigner.
 
 ## Build
@@ -83,13 +83,16 @@ Settings = discovery mode; an unreachable saved address triggers rediscovery aft
 3. libretro-thumbnails `Named_Boxarts`, named after the ROM file (`ClientPolicy.libretroCoverUrl`; ~40 systems, not arcade).
    DOS (ao486) names are free-form titles: the app fetches the repo's `Named_Boxarts` list via the GitHub
    tree API (cached a week) and matches the MGL name with `ClientPolicy.bestLibretroTitle` (317/356 on the owner's set).
+   X68000: after libretro, LaunchBox box art from the bundled `res/raw/x68000_games.tsv` (keyed by MGL name,
+   matches reviewed in `tools/x68000_ids.tsv`, rebuilt with `tools/launchbox_x68000.py`); its title screen is the last fallback.
 4. ScreenScraper, only when all four Settings fields are filled (dev ID/password + user account):
    `jeuInfos` with the snapshot's `rom_details` (crc32/md5/sha1/size, `ss_romnom`), then `jeuRecherche`
    on `search_name`, accepted only when a returned name matches (`ClientPolicy.sameTitle`); never for
    `container_image`. System IDs follow Skyscraper's `platforms_idmap.csv`.
 5. Otherwise a tinted system plate, showing the bundled system logo when there is one.
 
-Game details: the pack's gameinfo/synopsis; when the pack has none, the game's English Wikipedia
+Game details: the pack's gameinfo/synopsis; for X68000 games, the bundled LaunchBox table ("(LaunchBox)");
+otherwise, when the pack has none, the game's English Wikipedia
 article (search + REST summary, accepted by `ClientPolicy.wikiAccepts`, shown with "(Wikipedia)", CC BY-SA).
 
 ## Behaviour to preserve

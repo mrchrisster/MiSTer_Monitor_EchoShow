@@ -97,6 +97,16 @@ public class MonitorActivity extends Activity {
                 snapshot.optDouble("timestamp", Double.NaN), receivedAt);
         sam.setPaused(value.optBoolean("paused", false), value.optDouble("remaining_seconds", Double.NaN), receivedAt);
         sam.setDetails(value.optString("mode", ""), value.optInt("gametimer", 0));
+        JSONObject ad = value.optJSONObject("commercial");
+        sam.commercialTitle = ad == null ? "" : ad.optString("title", "");
+        sam.commercialSystem = ad == null ? "" : ad.optString("system", "");
+        sam.commercialPath = ad == null ? "" : ad.optString("path", "");
+        sam.target = value.optString("target", "");
+        JSONObject m82 = value.optJSONObject("m82");
+        org.json.JSONArray slots = m82 == null ? null : m82.optJSONArray("slots");
+        String[] names = new String[slots == null ? 0 : Math.min(12, slots.length())];
+        for (int i = 0; i < names.length; i++) names[i] = slots.optString(i, "");
+        sam.setM82(names, m82 == null ? -1 : m82.optInt("slot", -1), m82 != null && m82.optBoolean("kiosk", false));
         org.json.JSONArray actions = value.optJSONArray("controls");
         if (actions != null) for (int i = 0; i < actions.length(); i++) samControls.add(actions.optString(i));
         refreshSamDialog();
@@ -353,6 +363,11 @@ public class MonitorActivity extends Activity {
         connectionText = "MiSTer found · connecting…";
     }
 
+    // Version of the fallback cover chain (libretro, LaunchBox, ScreenScraper); 2 = LaunchBox added.
+
+    private static final String EXTRA_SOURCES = "2";
+
+
     private void requestArtwork(int epoch, boolean force) {
         if (!online || artworkBusy || rawGame.isEmpty()) return;
         if (!force && (artwork != null || SystemClock.elapsedRealtime() < nextArtworkAt)) return;
@@ -382,6 +397,10 @@ public class MonitorActivity extends Activity {
                     }
                 }
             } catch (Exception unavailable) { /* Local artwork still works without Internet or a published pack. */ }
+            // Systems with a bundled LaunchBox table (X68000): its details, keyed by the MGL name.
+            final String[] launchBox = ClientPolicy.hasGameTable(librarySystem) ? launchBoxEntry(requestedGame, requestedPath) : null;
+            if (metadata == null && launchBox != null && !launchBox[7].isEmpty())
+                metadata = PackCatalog.Game.of(launchBox[0], launchBox[1], launchBox[2], launchBox[3], launchBox[7] + " (LaunchBox)");
             // No pack details (DOS, computers, games the packs lack): the game's Wikipedia article, if it has one.
             if (metadata == null && !requestedGame.trim().toLowerCase(java.util.Locale.ROOT).startsWith("demo:")) {
                 String[] listed = ClientPolicy.titleEntry(amigaTitles(), requestedGame);
@@ -412,7 +431,8 @@ public class MonitorActivity extends Activity {
                                 String extra = catalogSystem.isEmpty() ? librarySystem : catalogSystem;
                                 // Neither pack has it: try libretro-thumbnails, named after the ROM file, then
                                 // the same name with its extra tags dropped ("(Rev 1)", "[!]", ...).
-                                cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\nextra"));
+                                // Versioned: bump EXTRA_SOURCES when the fallback chain changes, so covers cached from an older chain are looked up again.
+                                cache = new File(getCacheDir(), ClientPolicy.cacheName(wanted + "\nextra" + EXTRA_SOURCES));
                                 if (!force && cache.exists()) image = decode(cache);
                                 message = "Cover from another source";
                                 java.util.List<String> libretro = ClientPolicy.libretroCoverUrls(extra, requestedPath);
@@ -449,6 +469,12 @@ public class MonitorActivity extends Activity {
                                         try { bytes = get(fallback, 8000, MAX_IMAGE_BYTES); message = "libretro thumbnail"; break; }
                                         catch (IOException unavailable) { bytes = null; }
                                     }
+                                // Then LaunchBox's box (bundled table, X68000).
+                                String launchBoxBox = launchBox == null ? null : ClientPolicy.launchBoxImageUrl(launchBox[4]);
+                                if (image == null && bytes == null && launchBoxBox != null) {
+                                    try { bytes = get(launchBoxBox, 8000, MAX_IMAGE_BYTES); message = "LaunchBox cover"; }
+                                    catch (IOException unavailable) { bytes = null; }
+                                }
                                 // Then ScreenScraper, when the user has entered an account.
                                 if (image == null && bytes == null) {
                                     bytes = screenScraperCover(ssLogin, extra, requestedGame, requestedPath, rom, style);
@@ -461,6 +487,11 @@ public class MonitorActivity extends Activity {
                                         try { bytes = get(fallback, 8000, MAX_IMAGE_BYTES); message = "libretro title screen"; break; }
                                         catch (IOException unavailable) { bytes = null; }
                                     }
+                                String launchBoxTitle = launchBox == null ? null : ClientPolicy.launchBoxImageUrl(launchBox[6]);
+                                if (image == null && bytes == null && launchBoxTitle != null) {
+                                    try { bytes = get(launchBoxTitle, 8000, MAX_IMAGE_BYTES); message = "LaunchBox title screen"; }
+                                    catch (IOException unavailable) { bytes = null; }
+                                }
                                 if (image == null && bytes == null) throw missing;
                             }
                         }
@@ -557,6 +588,29 @@ public class MonitorActivity extends Activity {
             }
         }
         return amigaTitleTable;
+    }
+
+    private java.util.Map<String, String[]> x68000Table;
+
+    /** LaunchBox entry for an X68000 game, by MGL name (the game name, else the file name); null when absent. */
+    private synchronized String[] launchBoxEntry(String game, String path) {
+        if (x68000Table == null) {
+            try (InputStream in = getResources().openRawResource(getResources().getIdentifier("x68000_games", "raw", getPackageName()));
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[16384];
+                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                x68000Table = ClientPolicy.gameTable(new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException | RuntimeException unreadable) {
+                x68000Table = new java.util.HashMap<>();
+            }
+        }
+        String[] entry = ClientPolicy.titleEntry(x68000Table, game);
+        if (entry == null && path != null) {
+            String stem = path.replace('\\', '/');
+            stem = stem.substring(stem.lastIndexOf('/') + 1).replaceFirst("\\.[^.]+$", "");
+            entry = ClientPolicy.titleEntry(x68000Table, stem);
+        }
+        return entry;
     }
 
     private final java.util.Map<String, java.util.List<String>> libretroTitleCache = new java.util.HashMap<>();
@@ -778,6 +832,7 @@ public class MonitorActivity extends Activity {
     }
 
     private void refreshSamDialog() {
+        if (dashboard != null) dashboard.invalidate(); // the on-screen SAM buttons follow the same state
         if (samDialogStatus == null || samButtons == null) return;
         String status;
         if (!online) status = "MiSTer disconnected";
@@ -789,13 +844,26 @@ public class MonitorActivity extends Activity {
         else status = "SAM active · no countdown";
         samDialogStatus.setText(status);
         String[] actions = {"next", "play", sam.paused ? "resume" : "pause", "ignore"};
-        for (int i = 0; i < actions.length; i++) { boolean enabled = samControls.allows(actions[i], online, sam.active, controlBusy); samButtons[i].setEnabled(enabled); samButtons[i].setAlpha(enabled ? 1f : .45f); }
+        for (int i = 0; i < actions.length; i++) { boolean enabled = samAllows(actions[i]); samButtons[i].setEnabled(enabled); samButtons[i].setAlpha(enabled ? 1f : .45f); }
         samButtons[2].setText(sam.paused ? "Resume\nContinue the countdown" : "Pause\nHold the countdown");
     }
 
+    /** Commands target a specific game file; between games (an empty path) there is nothing to target. */
+    private boolean samAllows(String action) {
+        String target = samTarget();
+        return (target.startsWith("/") || target.startsWith("samd:")) && samControls.allows(action, online, sam.active, controlBusy);
+    }
+
+    /** What SAM is playing, as commands must name it: the server's advertised target, else the file. */
+    private String samTarget() {
+        if (!sam.target.isEmpty()) return sam.target;
+        if (sam.video() && !sam.commercialPath.isEmpty()) return sam.commercialPath;
+        return gamePath == null ? "" : gamePath;
+    }
+
     private void sendSamCommand(String action) {
-        if (!samControls.allows(action, online, sam.active, controlBusy) || controlWorker == null) return;
-        final String base = server, selected = identity, path = gamePath;
+        if (!samAllows(action) || controlWorker == null) return;
+        final String base = server, selected = identity, path = samTarget();
         final long expectedSeq = sequence; final int epoch = generation;
         controlBusy = true; refreshSamDialog();
         controlWorker.execute(() -> {
@@ -986,7 +1054,7 @@ public class MonitorActivity extends Activity {
         private final int background = Color.rgb(12, 18, 27), panel = Color.rgb(21, 31, 44);
         private final int muted = Color.rgb(146, 164, 181), accent = Color.rgb(83, 217, 181);
         private float scale, ox, oy, artworkWidth = 360;
-        private Bitmap backdropSource, backdrop, systemLogo, samLogo, misterLogo;
+        private Bitmap backdropSource, backdrop, systemLogo, samLogo, misterLogo, m82Unit;
         private String logoKey = "";
         Dashboard() {
             super(MonitorActivity.this); setContentDescription("MiSTer Monitor dashboard. Tap to reveal options.");
@@ -995,6 +1063,8 @@ public class MonitorActivity extends Activity {
             samLogo = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource, options);
             resource = getResources().getIdentifier("mister_logo", "drawable", getPackageName());
             misterLogo = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource);
+            resource = getResources().getIdentifier("m82_unit", "drawable", getPackageName());
+            m82Unit = resource == 0 ? null : BitmapFactory.decodeResource(getResources(), resource);
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -1121,10 +1191,11 @@ public class MonitorActivity extends Activity {
             float right = 911, bottom = 469; // same row as the SAM logo, 10 px above the bar
             if (systemLogo == null) {
                 paint.setTextSize(22); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-                float w = Math.min(200, paint.measureText(core));
+                float w = Math.min(150, paint.measureText(core));
                 return new RectF(right - w, bottom - 26, right, bottom);
             }
-            float factor = Math.min(200f / systemLogo.getWidth(), 44f / systemLogo.getHeight());
+            // Capped at 150 px wide so the SAM buttons fit between it and the SAM logo.
+            float factor = Math.min(150f / systemLogo.getWidth(), 44f / systemLogo.getHeight());
             return new RectF(right - systemLogo.getWidth() * factor, bottom - systemLogo.getHeight() * factor, right, bottom);
         }
 
@@ -1150,15 +1221,99 @@ public class MonitorActivity extends Activity {
             return avoid != null && baseline - size < avoid.bottom ? Math.max(140, avoid.left - 18 - textLeft) : 911 - textLeft;
         }
 
+        /** A TV commercial between games: the SAM logo instead of the H264 plate, and the ad's title. */
+        private void commercialDetails(Canvas c) {
+            textLeft = 451; coverTop = 34; coverRight = 414;
+            RectF area = new RectF(12, 34, 414, 408);
+            paint.setColor(panel); c.drawRoundRect(area, 18, 18, paint);
+            if (samLogo != null) drawImage(c, samLogo, new RectF(area.left + 48, area.top + 60, area.right - 48, area.bottom - 90));
+            centered(c, "TV commercial", area.centerX(), area.bottom - 44, 20, muted, false);
+            commercialTag(c, textLeft, 34);
+            String title = sam.commercialTitle.isEmpty() ? game : sam.commercialTitle;
+            float y = 34 + 44 + 0.72f * 28;
+            java.util.List<String> lines = titleLinesAround(title, 28, y, null);
+            int count = Math.min(3, lines.size());
+            for (int i = 0; i < count; i++) {
+                fitted(c, lines.get(i) + (i == count - 1 && lines.size() > count ? "…" : ""), textLeft, y, titleWidth(y, 28, null), 28, Color.WHITE, true);
+                y += 28 * 1.2f;
+            }
+            if (!sam.commercialSystem.isEmpty()) text(c, sam.commercialSystem, textLeft, y + 14, 20, muted, false);
+        }
+
+        /** NES red, for the M82 kiosk's lit slot. */
+        private final int m82Red = Color.rgb(228, 0, 43);
+
+        /** Between M82 games the kiosk's own menu ROM runs: show the lineup with the next game lit instead. */
+        private void m82Lineup(Canvas c) {
+            textLeft = 451; coverTop = 34; coverRight = 414;
+            RectF area = new RectF(12, 34, 414, 408);
+            paint.setColor(panel); c.drawRoundRect(area, 18, 18, paint);
+            boolean photoShown = m82Unit != null;
+            if (photoShown) {
+                // "Nintendo M82" heading, then the unit itself (cut out, transparent) and the next game.
+                paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD)); paint.setTextSize(30);
+                float word = paint.measureText("Nintendo "), whole = word + paint.measureText("M82");
+                float x = area.centerX() - whole / 2, y = area.top + 46;
+                text(c, "Nintendo ", x, y, 30, Color.WHITE, true);
+                text(c, "M82", x + word, y, 30, m82Red, true);
+                float width = area.width() - 80, height = width * m82Unit.getHeight() / m82Unit.getWidth();
+                RectF photo = new RectF(area.centerX() - width / 2, area.top + 66, area.centerX() + width / 2, area.top + 66 + height);
+                paint.setFilterBitmap(true); paint.setColor(Color.WHITE); c.drawBitmap(m82Unit, null, photo, paint);
+                if (sam.m82Slot >= 0) {
+                    centered(c, "Up next", area.centerX(), photo.bottom + 32, 17, muted, false);
+                    m82NextName(c, area, photo.bottom + 68);
+                }
+            } else {
+                centered(c, "M82", area.centerX(), area.top + 150, 112, m82Red, true);
+                centered(c, "Game Selectable", area.centerX(), area.top + 192, 20, muted, false);
+                centered(c, "Working Product Display", area.centerX(), area.top + 218, 20, muted, false);
+            }
+            if (!photoShown && sam.m82Slot >= 0) {
+                centered(c, "Up next", area.centerX(), area.bottom - 68, 17, muted, false);
+                m82NextName(c, area, area.bottom - 32);
+            }
+            float row = 29.5f, y = 34 + 18;
+            for (int i = 0; i < sam.m82Slots.length; i++, y += row) {
+                boolean lit = i == sam.m82Slot;
+                RectF pill = new RectF(textLeft, y - 19, textLeft + 34, y + 5);
+                paint.setColor(lit ? m82Red : panel); c.drawRoundRect(pill, 6, 6, paint);
+                centered(c, String.valueOf(i + 1), pill.centerX(), y - 1, 15, lit ? Color.WHITE : muted, true);
+                fitted(c, sam.m82Slots[i], textLeft + 48, y, 911 - textLeft - 48, 20, lit ? Color.WHITE : Color.rgb(205, 214, 224), lit);
+            }
+        }
+
+        /** The next M82 game's name, bold and shrunk to fit the panel. */
+        private void m82NextName(Canvas c, RectF area, float y) {
+            String next = sam.m82Slots[sam.m82Slot];
+            paint.setTextSize(28); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            while (paint.getTextSize() > 16 && paint.measureText(next) > area.width() - 40) paint.setTextSize(paint.getTextSize() - 1);
+            centered(c, next, area.centerX(), y, paint.getTextSize(), Color.WHITE, true);
+        }
+
+        /** The M82 front panel's 12 slot lights, after the SAM buttons; the playing slot is lit. */
+        private void m82Slots(Canvas c) {
+            RectF[] buttons = samButtonRects(true);
+            float left = buttons[2].right + 26, right = consoleLogoRect().left - 22;
+            int n = sam.m82Slots.length;
+            float gap = 4, cell = Math.min(26, (right - left - gap * (n - 1)) / n);
+            if (cell < 14) return;
+            for (int i = 0; i < n; i++) {
+                boolean lit = i == sam.m82Slot;
+                float x = left + i * (cell + gap);
+                RectF light = new RectF(x, SAM_ROW_Y - 15, x + cell, SAM_ROW_Y + 15);
+                paint.setColor(lit ? m82Red : Color.rgb(31, 46, 64)); c.drawRoundRect(light, 5, 5, paint);
+                centered(c, String.valueOf(i + 1), light.centerX(), SAM_ROW_Y + 5, cell < 22 ? 11 : 13, lit ? Color.WHITE : muted, true);
+            }
+        }
+
         private void gameDetails(Canvas c) {
+            if (online && sam.video() && !sam.commercialPath.isEmpty()) { commercialDetails(c); return; }
+            if (online && sam.m82() && sam.m82Kiosk) { m82Lineup(c); return; }
             coverTop = 34; textLeft = 451; coverRight = 414;
             if (artwork != null) {
-                // Wide boxes (SNES, Mega Drive, ...) may grow into the text column so they use the full
-                // height, as long as at least about 380 px of text width remains.
-                RectF area = new RectF(12, 34, 414, 446);
-                float aspect = artwork.getWidth() / (float) artwork.getHeight();
-                float h = Math.min(412, 507 / aspect), w = h * aspect;
-                if (w > 402) { area = new RectF(12, 240 - h / 2, 12 + w, 240 + h / 2); textLeft = 12 + w + 37; }
+                // Every cover fits the same column, so wide boxes (N64, SNES, ...) take its full width at
+                // a lower height and the text column keeps one position and size for every game.
+                RectF area = new RectF(12, 34, 414, samRowShown() ? 408 : 446);
                 float factor = Math.min(area.width() / artwork.getWidth(), area.height() / artwork.getHeight());
                 coverTop = area.centerY() - artwork.getHeight() * factor / 2;
                 coverRight = area.centerX() + artwork.getWidth() * factor / 2;
@@ -1168,16 +1323,19 @@ public class MonitorActivity extends Activity {
             } else if (rawGame.isEmpty()) {
                 centered(c, "Ready when you are", 213, 235, 22, muted, false);
                 return;
-            } else systemPlate(c, new RectF(12, 34, 414, 446));
-            commercialTag(c, textLeft, coverTop);
+            } else systemPlate(c, new RectF(12, 34, 414, samRowShown() ? 408 : 446));
+            // The text column always starts at the top of the page, whatever the cover's shape, so the
+            // title and description get the full height instead of following a short, wide box down.
+            float top = 34;
+            commercialTag(c, textLeft, top);
             String title = game;
             RectF logo = null; // the console logo now sits in the bottom row, so the title uses the full width
             float size = 28;
-            // The title's cap height lines up with the top of the cover (below the tag during commercials).
-            float first = (online && sam.video() ? coverTop + 44 : coverTop) + 0.72f * size;
+            // The title's cap height sits at the top of the column (below the tag during commercials).
+            float first = (online && sam.video() ? top + 44 : top) + 0.72f * size;
             java.util.List<String> lines = titleLinesAround(title, size, first, logo);
             while (size > 20 && lines.size() > 3) {
-                size--; first = (online && sam.video() ? coverTop + 44 : coverTop) + 0.72f * size;
+                size--; first = (online && sam.video() ? top + 44 : top) + 0.72f * size;
                 lines = titleLinesAround(title, size, first, logo);
             }
             int count = Math.min(4, lines.size());
@@ -1267,7 +1425,8 @@ public class MonitorActivity extends Activity {
             // Try the server's friendly name first ("Neo-Geo CD" is more specific than its core "NEOGEO"),
             // then the raw core name (e.g. tgfx16).
             String key = ClientPolicy.systemLogo(core);
-            if (getResources().getIdentifier("system_" + key, "drawable", getPackageName()) == 0)
+            if (online && sam.video() && !sam.commercialSystem.isEmpty()) key = ClientPolicy.systemLogo(sam.commercialSystem);
+            else if (getResources().getIdentifier("system_" + key, "drawable", getPackageName()) == 0)
                 key = ClientPolicy.systemLogo(systemName.isEmpty() ? core : systemName);
             if (!key.equals(logoKey)) {
                 logoKey = key;
@@ -1284,7 +1443,7 @@ public class MonitorActivity extends Activity {
                 RectF area = consoleLogoRect();
                 if (area == null) return;
                 if (systemLogo != null) { paint.setColor(Color.WHITE); c.drawBitmap(systemLogo, null, area, paint); }
-                else fitted(c, core, area.left, area.top + 20, area.width(), 22, muted, true);
+                else if (!(online && sam.video())) fitted(c, core, area.left, area.top + 20, area.width(), 22, muted, true);
                 return;
             }
             RectF area = new RectF(24, 19, 197, 77);
@@ -1308,11 +1467,24 @@ public class MonitorActivity extends Activity {
             return paint.measureText(samTimerText(now).replaceAll("[0-9]", "0"));
         }
 
+        /** Centre line of the details layout's bottom row: SAM logo, buttons and timer, then the console logo. */
+        private static final float SAM_ROW_Y = 446;
+        /** Row order trial: false = logo, buttons, timer; true = logo, timer, buttons. */
+        private static final boolean SAM_TIMER_FIRST = true;
+
+        private boolean samRowShown() { return online && sam.active && detailsLayout(); }
+
+        /** Left edge of the bottom-row timer in the details layout. */
+        private float samRowTimerX() {
+            RectF logo = samLogoRect(true);
+            return SAM_TIMER_FIRST ? logo.right + 26 : samButtonRects(true)[2].right + 26;
+        }
+
         private RectF samLogoRect(boolean details) {
             if (details) {
                 // Bottom row, lifted 10 px off the bar: the SAM logo starts at the text column's left edge;
                 // the timer sits just before it, at the end of the countdown bar.
-                return new RectF(textLeft, 424, textLeft + 118, 469);
+                return new RectF(12, SAM_ROW_Y - 22, 130, SAM_ROW_Y + 23);
             }
             float right = SystemClock.elapsedRealtime() < menuUntil ? 884 : 936;
             return new RectF(right - 152, 14, right, 72);
@@ -1339,15 +1511,73 @@ public class MonitorActivity extends Activity {
                 int color = !sam.paused && seconds <= 10 ? accent : Color.WHITE;
                 // At the end of the green bar, right-aligned with the cover's right edge and sitting on the
                 // bottom edge together with the bar.
-                float w = samTimerWidth(now);
-                text(c, timer, coverRight - w, 479, 30, color, true);
-                end = coverRight - w - 14;
+                // Same height as the buttons, its digits centred on the row.
+                text(c, timer, samRowTimerX(), SAM_ROW_Y + 11, 30, color, true);
             }
             float progress = sam.paused ? -1 : sam.progress(now);
-            if (progress >= 0) {
+            if (progress >= 0 && !details) {
                 paint.setColor(Color.rgb(31, 46, 64)); c.drawRect(start, 474, end, 480, paint);
                 paint.setColor(sam.video() ? Color.rgb(216, 90, 48) : accent); c.drawRect(start, 474, start + (end - start) * progress, 480, paint);
             }
+            samButtons(c, details);
+            if (details && sam.m82()) m82Slots(c);
+        }
+
+        /** Actions of the three on-screen SAM buttons, left to right: back, pause/resume, skip. */
+        private String[] samButtonActions() {
+            return new String[]{"prev", sam.paused ? "resume" : "pause", "next"};
+        }
+
+        /** Round 44 px buttons: in the details layout's bottom row after the SAM logo, else under the SAM timer. */
+        private RectF[] samButtonRects(boolean details) {
+            RectF logo = samLogoRect(details);
+            float size = 44, step = 56;
+            float first = !details ? logo.centerX() - step
+                    : SAM_TIMER_FIRST ? logo.right + 26 + samTimerWidth(SystemClock.elapsedRealtime()) + 28 + size / 2
+                    : logo.right + 26 + size / 2;
+            float centerY = details ? logo.centerY() : logo.bottom + 84;
+            RectF[] rects = new RectF[3];
+            for (int i = 0; i < 3; i++) {
+                float x = first + i * step;
+                rects[i] = new RectF(x - size / 2, centerY - size / 2, x + size / 2, centerY + size / 2);
+            }
+            return rects;
+        }
+
+        private void samButtons(Canvas c, boolean details) {
+            RectF[] rects = samButtonRects(details);
+            String[] actions = samButtonActions();
+            for (int i = 0; i < 3; i++) {
+                boolean enabled = samAllows(actions[i]);
+                RectF r = rects[i];
+                paint.setColor(Color.argb(enabled ? 200 : 120, 21, 31, 44));
+                c.drawOval(r, paint);
+                paint.setColor(enabled ? Color.WHITE : Color.argb(90, 255, 255, 255));
+                float cx = r.centerX(), cy = r.centerY();
+                android.graphics.Path p = new android.graphics.Path();
+                switch (actions[i]) {
+                    case "prev": // bar + left-pointing triangle
+                        c.drawRect(cx - 10, cy - 9, cx - 7, cy + 9, paint);
+                        p.moveTo(cx + 9, cy - 9); p.lineTo(cx - 6, cy); p.lineTo(cx + 9, cy + 9); break;
+                    case "next": // right-pointing triangle + bar
+                        p.moveTo(cx - 9, cy - 9); p.lineTo(cx + 6, cy); p.lineTo(cx - 9, cy + 9);
+                        c.drawRect(cx + 7, cy - 9, cx + 10, cy + 9, paint); break;
+                    case "pause": // two bars
+                        c.drawRect(cx - 8, cy - 9, cx - 3, cy + 9, paint);
+                        c.drawRect(cx + 3, cy - 9, cx + 8, cy + 9, paint); break;
+                    default: // resume: play triangle
+                        p.moveTo(cx - 6, cy - 10); p.lineTo(cx + 10, cy); p.lineTo(cx - 6, cy + 10);
+                }
+                p.close(); c.drawPath(p, paint);
+            }
+        }
+
+        /** The SAM button under (x, y), with a few pixels of extra touch area, or -1. */
+        private int samButtonAt(float x, float y, boolean details) {
+            RectF[] rects = samButtonRects(details);
+            for (int i = 0; i < rects.length; i++)
+                if (x >= rects[i].left - 6 && x <= rects[i].right + 6 && y >= rects[i].top - 8 && y <= rects[i].bottom + 8) return i;
+            return -1;
         }
 
         /** Marks SAM's TV-commercial playback (SAM video mode). */
@@ -1542,8 +1772,13 @@ public class MonitorActivity extends Activity {
             // The SAM logo is a direct control target, independent of the hidden menu.
             if (page == 0 && online && sam.active) {
                 boolean detailBadge = !immersiveArtwork && detailsLayout();
+                // Back, pause/resume and skip act on the first tap; disabled ones just swallow it.
+                int button = samButtonAt(x, y, detailBadge);
+                if (button >= 0) { sendSamCommand(samButtonActions()[button]); invalidate(); return true; }
                 RectF logo = samLogoRect(detailBadge);
-                boolean hit = detailBadge ? x >= coverRight - samTimerWidth(SystemClock.elapsedRealtime()) - 8 && x <= logo.right + 16 && y >= logo.top - 20 && y <= 480
+                float timerX = samRowTimerX();
+                boolean hit = detailBadge ? y >= logo.top - 12 && y <= 480 && ((x >= logo.left - 8 && x <= logo.right + 8)
+                        || (x >= timerX - 8 && x <= timerX + samTimerWidth(SystemClock.elapsedRealtime()) + 8))
                         : x >= logo.left - 8 && x <= logo.right + 8 && y >= logo.top - 8 && y <= logo.bottom + 80;
                 if (hit) { openSamControls(); return true; }
             }

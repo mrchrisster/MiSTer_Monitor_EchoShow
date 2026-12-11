@@ -50,11 +50,27 @@ public final class ClientPolicyTest {
         check(ClientPolicy.nameVariants("Nazo no Murasamejou T+Eng Spinner 8").contains("Nazo no Murasamejou"), "GoodTools translation credit dropped");
         check(ClientPolicy.nameVariants("Zelda (J) [T+Eng1.1_DvD]").contains("Zelda"), "Bracketed translation tag dropped");
         check(!ClientPolicy.nameVariants("Tetris").contains(""), "No empty variant");
+        check(ClientPolicy.nameVariants("Battle Blues - Translated (Korea)").contains("Battle Blues (Korea)"), "Dash translation note dropped for covers");
+        check(ClientPolicy.cleanTitle("Battle Blues - Translated (Korea)").equals("Battle Blues") && ClientPolicy.cleanTitle("Brigandine - Grand Edition (Japan)").equals("Brigandine - Grand Edition"), "Dash translation note dropped from titles");
         java.util.List<String> lr = ClientPolicy.libretroCoverUrls("CD-i", "/g/Paint School II (USA) (Rev 1).chd");
         check(lr.get(1).endsWith("/Named_Boxarts/Paint%20School%20II%20%28USA%29.png"), "libretro tries stripped names");
         check(lr.get(3).contains("/Named_Titles/") && lr.get(lr.size() - 1).contains("/Named_Snaps/"), "Title screens, then snaps, after box art");
         check(ClientPolicy.libretroRepo("Commodore 64").equals("Commodore_-_64"), "Non-pack system mapped by core name");
         check(ClientPolicy.libretroRepo("cdi").equals("Philips_-_CD-i"), "Core key cdi mapped");
+        check(ClientPolicy.libretroNeedsTitleIndex("Sharp_-_X68000") && ClientPolicy.libretroRepo("x68k").equals("Sharp_-_X68000"), "X68000 covers use the title list");
+        check("Pro Yakkyuu World Stadium (1990)(SPS)(Disk 1 of 2)(Disk A)".equals(ClientPolicy.bestLibretroTitle(java.util.Arrays.asList(
+                "Pro Yakkyuu World Stadium (1990)(SPS)(Disk 1 of 2)(Disk A)", "Pro Wrestling (1990)(Human)"), "Pro Yakkyuu World Stadium")), "X68000 TOSEC title match");
+        java.util.Map<String, String[]> lb = ClientPolicy.gameTable("# header\nCelia\tCelia\t1993\tPuzzle\tB-Cat Software\tr2_c6.jpg\tbox\td6.png\tA puzzle game.\nNova\tNova\t\t\t\t\t\t\t\n");
+        String[] celia = ClientPolicy.titleEntry(lb, "celia");
+        check(celia != null && celia[0].equals("Celia") && celia[4].equals("r2_c6.jpg") && celia[7].equals("A puzzle game."), "LaunchBox table row");
+        check(ClientPolicy.titleEntry(lb, "Nova")[4].isEmpty() && ClientPolicy.titleEntry(lb, "Bomberman") == null, "LaunchBox table empty fields and misses");
+        check("https://images.launchbox-app.com/r2_c6.jpg".equals(ClientPolicy.launchBoxImageUrl("r2_c6.jpg"))
+                && ClientPolicy.launchBoxImageUrl("../x.jpg") == null && ClientPolicy.launchBoxImageUrl("") == null, "LaunchBox image URL");
+        check(ClientPolicy.hasGameTable("Sharp X68000") && ClientPolicy.hasGameTable("x68k") && !ClientPolicy.hasGameTable("Commodore Amiga"), "X68000 uses the LaunchBox table");
+        check(ClientPolicy.systemLogo("X68000").equals("x68000") && ClientPolicy.systemLogo("Sharp X68000").equals("x68000"), "X68000 logo key");
+        check(ClientPolicy.systemLogo("3DO").equals("3do") && ClientPolicy.systemLogo("Atari Jaguar").equals("jaguar") && ClientPolicy.systemLogo("SG-1000").equals("sg1000"), "3DO, Jaguar and SG-1000 logo keys");
+        check(ClientPolicy.systemLogo("NeoGeoPocket-Color").equals("ngpc") && ClientPolicy.systemLogo("NeoGeoPocket").equals("ngp") && ClientPolicy.systemLogo("WonderSwan Color").equals("wonderswancolor"), "Handheld logo keys");
+        check(ClientPolicy.systemLogo("msx2").equals("msx") && ClientPolicy.systemLogo("Satellaview").equals("snes") && ClientPolicy.systemLogo("SGB").equals("gb") && ClientPolicy.systemLogo("Videopac").equals("odyssey2"), "Shared logo keys");
         check(ClientPolicy.systemLogo("Philips CD-i").equals("cdi") && ClientPolicy.systemLogo("cdi").equals("cdi"), "CD-i logo key");
         check(ClientPolicy.systemLogo("tgfx16").equals("pcengine") && ClientPolicy.systemLogo("TurboGrafx-16/PC Engine").equals("pcengine"), "PC Engine logo key");
         check(ClientPolicy.systemLogo("Nintendo NES/Famicom").equals("nes") && ClientPolicy.systemLogo("Minimig").equals("amiga"), "Friendly and raw names map to logos");

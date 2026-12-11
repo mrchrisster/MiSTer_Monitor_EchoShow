@@ -14,6 +14,15 @@ public final class SamStatusTest {
         check(Math.abs(timed.progress(0) - 0.5f) < 0.01f, "Half the timer elapsed");
         timed.setDetails("attract", 0);
         check(!timed.video() && timed.progress(0) < 0, "Unknown total has no progress");
+        SamStatus kiosk = new SamStatus();
+        kiosk.update(true, 1120, 1000, 0); kiosk.setDetails("m82", 180);
+        check(!kiosk.m82(), "M82 without a lineup shows the normal screen");
+        kiosk.setM82(new String[]{"Metroid", "Tetris"}, 1, true);
+        check(kiosk.m82() && kiosk.m82Kiosk && kiosk.m82Slot == 1, "M82 lineup with the next slot");
+        kiosk.setM82(new String[]{"Metroid"}, 5, false);
+        check(kiosk.m82Slot == -1, "Out-of-range M82 slot is unknown");
+        kiosk.clear();
+        check(!kiosk.m82() && kiosk.m82Slots.length == 0 && !kiosk.m82Kiosk, "Clear drops the M82 lineup");
         timed.clear();
         check(timed.mode.isEmpty(), "Clear resets mode");
         sam.update(true, 1180, 1000, 10000);
