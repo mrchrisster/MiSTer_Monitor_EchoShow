@@ -36,6 +36,7 @@ public final class PackCatalogTest {
         check(fds.resolve("Nazo no Murasamejou T+Eng Spinner 8","/g/FDS/Nazo no Murasamejou T+Eng Spinner 8.fds")!=null,"Translation credit stripped to find the original");
         check(fds.resolve("Totally renamed","/g/x.fds","9A523757")!=null,"ROM CRC from the server resolves a renamed file");
         check(PackCatalog.system("GAMEBOY").equals("GAMEBOY"),"Canonical folder retained");
+        check(PackCatalog.system("Arcade").equals("Arcade"),"Arcade folder (Laserdisc games map to it)");
         check(PackCatalog.system("Sony PlayStation").equals("PSX"),"PSX friendly system alias");
         check(PackCatalog.system("Nintendo NES/Famicom").equals("NES"),"NES friendly system alias");
         check(PackCatalog.system("Unsupported core").isEmpty(),"Unpublished system uses local fallback");

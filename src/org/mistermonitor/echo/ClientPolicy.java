@@ -90,6 +90,17 @@ public final class ClientPolicy {
      * Neo Geo CD discs and the TurboGrafx-16 core runs PC Engine CD discs. A disc image there belongs
      * to the CD catalogue, not the cartridge one.
      */
+    /**
+     * The system a snapshot's game belongs to. The server leaves game_system empty for arcade cores it
+     * does not know (the Laserdisc cores: core_raw is then the setname, "maddog"), so an arcade game,
+     * flagged by is_arcade or an .mra path, is "Arcade"; otherwise core_raw stands in.
+     */
+    public static String gameSystem(String gameSystem, String coreRaw, boolean isArcade, String path) {
+        if (gameSystem != null && !gameSystem.trim().isEmpty()) return gameSystem;
+        if (isArcade || (path != null && path.toLowerCase(java.util.Locale.ROOT).endsWith(".mra"))) return "Arcade";
+        return coreRaw == null ? "" : coreRaw;
+    }
+
     public static String discSystem(String packSystem, String path) {
         boolean disc = path.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(chd|cue|iso|ccd)$");
         if (!disc) return packSystem;

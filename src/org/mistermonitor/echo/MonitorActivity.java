@@ -264,8 +264,8 @@ public class MonitorActivity extends Activity {
                 String nextCore = snapshot.optString("core", "Menu");
                 String nextGame = snapshot.optString("game", "");
                 gamePath = snapshot.optString("game_path", "");
-                systemName = snapshot.optString("game_system", "");
-                if (systemName.isEmpty()) systemName = snapshot.optString("core_raw", nextCore);
+                systemName = ClientPolicy.gameSystem(snapshot.optString("game_system", ""), snapshot.optString("core_raw", nextCore),
+                        snapshot.optBoolean("is_arcade", false), gamePath);
                 String nextIdentity = ClientPolicy.identity(base, nextCore, nextGame, snapshot.optString("game_path", ""));
                 JSONObject details = snapshot.optJSONObject("rom_details");
                 if (details != null || !nextIdentity.equals(identity)) romDetails = details;
