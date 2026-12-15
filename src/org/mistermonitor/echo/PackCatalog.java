@@ -7,14 +7,21 @@ import java.util.*;
 public final class PackCatalog {
     public static final class Game {
         public final String key, name, year, genre, developer, description;
-        Game(String[] row, String description) {
+        /** Cover or flyer from another source (the Wikipedia article's lead image); empty for pack games. */
+        public final String image;
+        Game(String[] row, String description) { this(row, description, ""); }
+        Game(String[] row, String description, String image) {
+            this.image = image == null ? "" : image;
             key=row[0]; name=ClientPolicy.decodeEntities(row[1]); year=row[2];
             genre=ClientPolicy.decodeEntities(row[3]); developer=ClientPolicy.decodeEntities(row[4]);
             this.description=ClientPolicy.decodeEntities(description);
         }
         /** Details from another source (Wikipedia) for a game outside the packs. */
         public static Game of(String name,String year,String genre,String developer,String description) {
-            return new Game(new String[]{"",name,year,genre,developer},description);
+            return of(name,year,genre,developer,description,"");
+        }
+        public static Game of(String name,String year,String genre,String developer,String description,String image) {
+            return new Game(new String[]{"",name,year,genre,developer},description,image);
         }
     }
     private final Map<String,String> exact = new HashMap<>(), bare = new HashMap<>();

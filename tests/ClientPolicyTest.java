@@ -41,6 +41,10 @@ public final class ClientPolicyTest {
                 .equals(ClientPolicy.libretroCoverUrl("CD-i", "/media/usb0/games/CD-i/Hotel Mario (USA).chd")), "libretro CD-i cover URL");
         check(ClientPolicy.libretroCoverUrl("SNES", "/g/Mario: Lost? (USA).sfc").endsWith("/Mario_%20Lost_%20%28USA%29.png"), "libretro replaces unsafe characters");
         check(ClientPolicy.libretroCoverUrl("Arcade", "/g/a.mra") == null, "Unmapped system has no libretro URL");
+        check(ClientPolicy.wikiImageUrl("https://upload.wikimedia.org/wikipedia/en/6/65/Thayer%27s_Quest_cover.jpg?utm_source=en.wikipedia.org").equals("https://upload.wikimedia.org/wikipedia/en/6/65/Thayer%27s_Quest_cover.jpg"), "Wikipedia lead image without tracking query");
+        check(ClientPolicy.wikiImageUrl("https://upload.wikimedia.org/wikipedia/commons/a/ab/Logo.svg").isEmpty(), "SVG lead image is not a cover");
+        check(ClientPolicy.wikiImageUrl("https://example.com/x.jpg").isEmpty(), "Only Wikimedia images");
+        check(ClientPolicy.wikiImageUrl(null).isEmpty(), "No lead image");
         check(ClientPolicy.gameSystem("", "maddog", true, "/media/fat/_Arcade/_Laserdisc Games/Mad Dog McCree (Singe test).mra").equals("Arcade"), "Laserdisc game without game_system is arcade");
         check(ClientPolicy.gameSystem("", "dlair", false, "/media/fat/_Arcade/Dragon's Lair.mra").equals("Arcade"), "An .mra path is arcade");
         check(ClientPolicy.gameSystem("", "SNES", false, "/media/fat/games/SNES/x.sfc").equals("SNES"), "Other cores keep core_raw");

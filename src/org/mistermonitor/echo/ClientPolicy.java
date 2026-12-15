@@ -101,6 +101,19 @@ public final class ClientPolicy {
         return coreRaw == null ? "" : coreRaw;
     }
 
+    /**
+     * A Wikipedia summary's lead image as a cover fallback: for a game article it is nearly always the box
+     * art or the arcade flyer. Only raster images on upload.wikimedia.org; SVGs (logos) are not covers.
+     */
+    public static String wikiImageUrl(String source) {
+        if (source == null) return "";
+        String url = source.trim();
+        if (!url.startsWith("https://upload.wikimedia.org/")) return "";
+        String path = url.replaceFirst("[?#].*$", "");
+        if (!path.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(jpe?g|png|webp)$")) return "";
+        return path;
+    }
+
     public static String discSystem(String packSystem, String path) {
         boolean disc = path.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(chd|cue|iso|ccd)$");
         if (!disc) return packSystem;

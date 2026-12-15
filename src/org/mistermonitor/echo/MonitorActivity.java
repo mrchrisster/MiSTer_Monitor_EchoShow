@@ -365,7 +365,7 @@ public class MonitorActivity extends Activity {
 
     // Version of the fallback cover chain (libretro, LaunchBox, ScreenScraper); 2 = LaunchBox added.
 
-    private static final String EXTRA_SOURCES = "2";
+    private static final String EXTRA_SOURCES = "3"; // 3 = Wikipedia lead image
 
 
     private void requestArtwork(int epoch, boolean force) {
@@ -480,6 +480,11 @@ public class MonitorActivity extends Activity {
                                     bytes = screenScraperCover(ssLogin, extra, requestedGame, requestedPath, rom, style);
                                     if (bytes != null) message = "ScreenScraper cover";
                                 }
+                                // Then the Wikipedia article's lead image (box art or arcade flyer), when the details came from there.
+                                if (image == null && bytes == null && metadata != null && !metadata.image.isEmpty()) {
+                                    try { bytes = get(metadata.image, 8000, MAX_IMAGE_BYTES); message = "Wikipedia cover"; }
+                                    catch (IOException unavailable) { bytes = null; }
+                                }
                                 // Still no box art: the game's title screen or a screenshot from libretro.
                                 if (image == null && bytes == null)
                                     for (String fallback : libretro) {
@@ -567,8 +572,11 @@ public class MonitorActivity extends Activity {
             if (!ClientPolicy.wikiAccepts(title, page, shortDescription)) continue;
             String extract = summary.optString("extract").trim();
             if (extract.isEmpty()) continue;
+            JSONObject lead = summary.optJSONObject("thumbnail");
+            if (lead == null) lead = summary.optJSONObject("originalimage");
             return PackCatalog.Game.of(page, ClientPolicy.wikiYear(shortDescription), ClientPolicy.wikiGenre(extract),
-                    ClientPolicy.wikiDeveloper(extract), extract + " (Wikipedia)");
+                    ClientPolicy.wikiDeveloper(extract), extract + " (Wikipedia)",
+                    ClientPolicy.wikiImageUrl(lead == null ? "" : lead.optString("source")));
         }
         return null;
     }

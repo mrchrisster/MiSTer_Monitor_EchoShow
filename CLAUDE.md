@@ -89,7 +89,9 @@ Settings = discovery mode; an unreachable saved address triggers rediscovery aft
    `jeuInfos` with the snapshot's `rom_details` (crc32/md5/sha1/size, `ss_romnom`), then `jeuRecherche`
    on `search_name`, accepted only when a returned name matches (`ClientPolicy.sameTitle`); never for
    `container_image`. System IDs follow Skyscraper's `platforms_idmap.csv`.
-5. Otherwise a tinted system plate, showing the bundled system logo when there is one.
+5. When the details came from Wikipedia: the article's lead image (box art or arcade flyer; `ClientPolicy.wikiImageUrl`).
+   Arcade games the server gives no `game_system` (the Laserdisc cores) count as Arcade (`ClientPolicy.gameSystem`).
+6. Otherwise a tinted system plate, showing the bundled system logo when there is one.
 
 Game details: the pack's gameinfo/synopsis; for X68000 games, the bundled LaunchBox table ("(LaunchBox)");
 otherwise, when the pack has none, the game's English Wikipedia
