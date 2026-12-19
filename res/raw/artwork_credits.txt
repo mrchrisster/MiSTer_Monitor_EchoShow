@@ -41,6 +41,8 @@ WonderSwan Color and Amiga CD32 logos come from the same Batocera Carbon fork
 supergrafx, vectrex, vic20, virtualboy, wonderswan, wonderswancolor, amigacd32 .svg), rendered
 in their original colours, trimmed and fitted to 600 x 180. In the Neo Geo Pocket Color and
 Amiga CD32 logos the near-black lettering was changed to white so it reads on the dark background.
+For the same reason the Neo Geo logo (dark olive) was recoloured light gold, and the Game Boy
+(dark blue) and Vectrex (dark grey) logos were lightened, keeping their hues.
 
 The M82 unit picture (m82_unit.png) is a photo supplied by the project owner, with its white
 background removed. Its original source and license are not recorded yet; confirm them before
