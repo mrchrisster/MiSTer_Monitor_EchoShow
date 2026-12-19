@@ -1,93 +1,104 @@
-# Handoff: boot straight into MiSTer Monitor
+# Handoff (state at 2026-12-19)
 
-Context carried over from a Claude chat on 2026-12-07.
+Read `CLAUDE.md` first (architecture, build, cover sources, conventions). This file is what happened
+since, what is deployed where, and what is open. The older boot-to-monitor notes are in
+`docs/HANDOFF_boot-to-monitor.md`.
 
-## Goal
+## Where things are
 
-When the MiSTer is switched on, the Echo Show (powered from the MiSTer) should boot **straight into
-MiSTer Monitor** and stay on, with no lock-screen swipe and no manual app launch. While the MiSTer is
-on but idle, the screen should stay responsive and pick the game up again on its own.
+| Thing | State |
+|---|---|
+| Repo | `main` = `origin/main` at `0b97d79` ("Add mute and ignore buttons"). Only one branch exists. |
+| Uncommitted | `AGENTS.md` (untracked): a stale copy of the old `CLAUDE.md`. Not written by us; delete or ignore. |
+| Echo Show | `192.168.0.38:5555`, runs the 0.1.9 build with the mute/ignore buttons (built from `0b97d79`). |
+| MiSTer | `192.168.0.110`, ssh as root. Monitor server on port 8081. samd `main-bc4e247` (changes over time). |
+| Deployed adapter | `server/sam_control_samd.py` at `0b97d79` is on the MiSTer in `/media/fat/Scripts/.config/mister_monitor/`. Backups: `samd-adapter-backup-20261210-092819/` (`.before-m82`, `.before-commercial`, `.before-mute`). |
+| GitHub release `v0.1.9` | Its APK was replaced on 2026-12-19 with the 17 Dec build. It does **not** have the mute/ignore buttons. Re-upload with `gh release upload v0.1.9 ../MiSTer-Monitor-EchoShow-v0.1.9.apk --clobber` after the user agrees (it is a public download). |
+| SAM manual (other repo) | mrchrisster/MiSTer_SAM PR #308 merged: new Echo Show screenshots in `docs/manual/remote-control.md`. |
 
-## What happens today
+## Build and deploy (this Mac)
 
-1. MiSTer powers on, then the Echo Show boots and shows the Android logo.
-2. The swipe-up lock screen appears and has to be swiped.
-3. The normal launcher shows, and MiSTer Monitor has to be opened by hand.
-
-Already tried and **did not work**: the in-app menu → *Choose Home app* → MiSTer Monitor.
-The choice apparently doesn't stick (or the lock screen still comes first).
-
-## Analysis
-
-- While it's visible, the app already keeps the screen on (`FLAG_KEEP_SCREEN_ON`) and keeps polling.
-  An idle MiSTer still answers, so the screen stays on. If the server drops out, the app dims after 3 min
-  and recovers within about 2 s of the server returning. Nothing more is needed for the "idle" case.
-- The real gaps are (a) the keyguard at boot and (b) the app not being launched at boot.
-- Once the app isn't in front, it stops polling (`onPause`) and can't wake the screen. That's an accepted limitation.
-
-## Changes made (ported to v0.1.8 on 2026-12-07; built, not yet tested on the device)
-
-`docs/patches/boot-to-monitor.patch` was written against the older GitHub source and doesn't apply to
-v0.1.8. The same changes have been applied by hand to the source in this folder. Host tests pass and the
-APK builds (`..\MiSTer-Monitor-EchoShow-v0.1.8.apk`, same signing key as the installed app). The version
-hasn't been bumped yet.
-
-1. `MonitorActivity.showOverLockScreen()`, called in `onCreate` and `onResume`:
-   API 27+: `setShowWhenLocked(true)`, `setTurnScreenOn(true)`, and
-   `KeyguardManager.requestDismissKeyguard()` only when the keyguard is **not secure**.
-   Older: `FLAG_SHOW_WHEN_LOCKED | FLAG_DISMISS_KEYGUARD | FLAG_TURN_SCREEN_ON`.
-   A PIN or pattern lock is deliberately not bypassed.
-2. New `BootReceiver` (BOOT_COMPLETED + QUICKBOOT_POWERON) starts `MonitorActivity` with NEW_TASK.
-3. Manifest: `RECEIVE_BOOT_COMPLETED` and `SYSTEM_ALERT_WINDOW` permissions; the receiver is registered.
-   Android 10+ blocks activity starts from the background unless the app holds "Display over other
-   apps", so grant it once after install:
-   `adb shell appops set org.mistermonitor.echo SYSTEM_ALERT_WINDOW allow`
-
-## Device-side steps to try (no rebuild needed)
-
-```powershell
-# Force the Home role, then check it
-adb -s <ECHO_SHOW_IP>:5555 shell cmd role add-role-holder android.app.role.HOME org.mistermonitor.echo
-adb -s <ECHO_SHOW_IP>:5555 shell cmd role get-role-holders android.app.role.HOME
-
-# If the stock launcher still wins: find it and disable it (undo with: pm enable <pkg>)
-adb -s <ECHO_SHOW_IP>:5555 shell pm list packages | findstr -i "launcher trebuchet"
-adb -s <ECHO_SHOW_IP>:5555 shell pm disable-user --user 0 <launcher-package>
-
-# Check the lock type: it must be None or Swipe (a PIN or pattern can't be skipped)
-adb -s <ECHO_SHOW_IP>:5555 shell locksettings get-disabled
+```bash
+S=/opt/homebrew/share/android-commandlinetools
+python3 build.py --jdk /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home --platform $S/platforms/android-35 --build-tools $S/build-tools/35.0.0
+adb connect 192.168.0.38:5555
+adb -s 192.168.0.38:5555 install -r ../MiSTer-Monitor-EchoShow-v0.1.9.apk
+adb -s 192.168.0.38:5555 shell am start -n org.mistermonitor.echo/.MonitorActivity
+adb -s 192.168.0.38:5555 exec-out screencap -p > shot.png     # look at it; this is how everything was verified
+python3 server/test_sam_control_samd.py                        # adapter tests (54 checks)
 ```
 
-Also on the device: **Settings → Security → Screen lock → None**.
+- `build.py` runs all host tests first. APK lands in `~/code/`, not in the repo. Reuse the existing signing key.
+- adb to the Echo goes stale ("device not found", "No route to host") even though ping works: run
+  `adb kill-server; adb start-server; adb connect 192.168.0.38:5555`.
+- The Echo takes up to ~20 s to show the first Arcade game after the app starts (the Arcade pack's list is large).
+- Commits use `-c user.name="Christoph" -c user.email="chelms@gmail.com"` and end with the Co-Authored-By line.
+- Pushing to GitHub works through `gh` (signed in). `git push origin main` is fine; the user asks for it explicitly each time.
 
-## Next steps
+Deploying the adapter to the MiSTer:
 
-- [x] Find `ServerDiscovery.java`: it's in the local v0.1.8 copy, now in this folder.
-- [x] Port the patch to v0.1.8 and build with the existing signing key.
-- [x] Installed over the current app on the Echo (192.168.100.140), 2026-12-07.
-- [x] Granted SYSTEM_ALERT_WINDOW via appops and the Home role. The lock is swipe-only (no credential), so
-      the screen lock setting was left as it is.
-- [x] Test: after `adb reboot` the Echo landed on MiSTer Monitor with no touch (2026-12-07).
-      ADB now survives reboots (set 2026-12-09): `setprop persist.adb.tcp.port 5555`, `settings put global adb_enabled 1`,
-      and `settings put global adb_allowed_connection_time 0` (the PC's "Always allow" key never expires).
-      Verified: after a reboot ADB is back on 5555 within about 30 s, already authorized.
-- [ ] Optional confirmation: a real MiSTer power cycle (cold boot rather than a reboot).
-- [ ] Test: MiSTer idle in its menu for 10+ min, and the screen should stay on.
-- [x] Bumped to 0.1.9 (versionCode 10), README documents the boot setup, committed on a branch (not pushed).
+```bash
+R=/media/fat/Scripts/.config/mister_monitor
+ssh root@192.168.0.110 "cp $R/sam_control_samd.py $R/samd-adapter-backup-20261210-092819/sam_control_samd.py.before-<what>"
+scp server/sam_control_samd.py root@192.168.0.110:$R/sam_control_samd.py
+ssh root@192.168.0.110 '/media/fat/Scripts/MiSTer_Monitor.sh restart'
+```
 
-## MiSTer-side SAM hook (re-applied 2026-12-09)
+## Permissions to respect
 
-The upstream Monitor server update to 2.12.0 (24 Nov) dropped the local SAM extension, so snapshots had
-no `sam` field and the app showed no SAM badge. The three-line hook (import `sam_status.read_sam_status`,
-add `sam` to `get_state_snapshot()`, keep `sam` + `timestamp` in the `unchanged` reply) was patched into
-the installed 2.12.0 file rather than replacing it with the older local copy.
-Backup: `/media/fat/Scripts/.MiSTer_SAM/monitor-2.12.0-backup-20261209-091733/`.
-Rollback: copy its `mister_status_server.py` back to `/media/fat/Scripts/.config/mister_monitor/` and run
-`bash /media/fat/Scripts/mister_monitor.sh restart`. **Any future upstream Monitor update will drop the
-hook again**; re-apply the same three changes.
+- Edits on the MiSTer (adapter deploys, config) have each been approved by the user for that one command. Ask first,
+  show the exact command, do not generalise an earlier approval.
+- Do not remove the Echo's PIN/lock yourself. Do not install or change SAM. Do not patch the Monitor server
+  (`mister_status_server.py`) without being asked. The SAM agent (a separate session or cloud agent) owns samd.
+- Never write credentials; the user signs in to things themselves.
+- `docs/SAM_AGENT_*.md` are prompts the user pastes to the SAM agent. This session could not reach that agent.
 
-## Repo state notes
+## What was done in this stretch (all on `main`)
 
-- GitHub HEAD at the time of the chat: `861ab61` (2026-09-30, "Update README.md"). It's behind the local
-  v0.1.8 source: no discovery, SAM controls or artwork credits.
-- This folder is now a git working copy on top of GitHub `main` (`861ab61`); the 0.1.9 work is on a local branch.
+- **Covers:** versioned fallback cache (`EXTRA_SOURCES`, now `"3"`); Wikipedia lead image as a late cover fallback
+  (`ClientPolicy.wikiImageUrl`); Laserdisc and other arcade cores with an empty `game_system` map to the Arcade pack
+  (`ClientPolicy.gameSystem`, from `is_arcade` or an `.mra` path); translation notes like " - Translated (Korea)" are dropped
+  from titles (`dropTranslationNote`).
+- **Logos:** 16 new system logos and mappings; Neo Geo, Game Boy, Vectrex lightened (they were invisible on dark);
+  credits in `ARTWORK_CREDITS.txt` and `res/raw/artwork_credits.txt` (keep identical).
+- **M82:** slot lights in the bottom row and a lineup screen (user's photo under "Nintendo M82", `res/drawable-nodpi/m82_unit.png`).
+  The photo's origin/licence is not recorded in the credits; ask the user.
+- **Commercials:** the details layout keeps its own commercial screen (`commercialDetails`); the remote's big animated
+  SAM logo only shows in the centred layout, which only appears if all four detail fields are off (details is the default).
+- **Adapter** (`server/sam_control_samd.py`, deployed): M82 lineup (`m82`), newer-samd commercials
+  (`playing == "commercial"`, video under `/tmp/.SAM_tmp/SAMvideos`, plain system name, own `length`), `mute`/`unmute` commands
+  and a `muted` field. `server/README.md` has provenance and the AGPL-3.0 note.
+- **SAM buttons:** back, pause/resume, skip, mute/unmute, ignore (round, 44 px, same row). Ignore asks first and is disabled
+  during commercials. Mute was verified by status only; nobody tapped it on the Echo (it would change the sound).
+- **MiSTer clock:** `/media/fat/linux/timezone` is now America/Whitehorse (old file saved as `timezone.bak-pst`).
+- **Monitor uninstall mishap (2026-12-18):** the user ran `MiSTer_Monitor_uninstall` by accident, which removed the autostart
+  line and stopped the server. `bash /media/fat/Scripts/MiSTer_Monitor.sh` (no argument) restored both.
+
+## Open items
+
+1. **Release APK** is behind (no mute/ignore). Ask before re-uploading.
+2. **"Install on home Echo"**: the user asked for it; the only Echo known is 192.168.0.38 and it is already current. Ask what the
+   home Echo's address is (adb port 5555 must be reachable from this Mac).
+3. **SAM agent items** (prompts written, user was going to paste them):
+   - `docs/SAM_AGENT_CD32.md`: CD32 launching (legacy `Amiga CD32.mgl` vs per-game MGLs).
+   - `docs/SAM_AGENT_AMIGA_SCAN.md`: an Amiga launch stuck at "insert disk" (13 Dec, intermittent, no cause found; samd should
+     watch `games/Amiga/shared/ags_current` and reload once) and each arcade folder change being scanned three times.
+   - M82 game timer: Ice Hockey ran 25 s though `m82_game_timer=180`.
+   - Write commercial state to `/tmp/SAM_state` (the adapter had to infer it).
+4. **Cover choice:** Game Boy "Tetris (World)" shows the Japanese box from chipster's pack. Offered: prefer US/EU boxes for World
+   releases. No answer yet.
+5. **Unanswered offers:** bottom-row order for M82 (code uses "B"); an Amiga Wikipedia-name column in `res/raw/amiga_titles.tsv`.
+6. **SAM manual screenshots:** menu screenshot is the old one; no commercial or M82 screenshot in the manual yet.
+7. **Not seen live:** mute button tap, ignore button tap, a real MiSTer cold boot (see the boot handoff).
+8. **Upstream risk:** a Monitor server update drops the local SAM hook (`sam` field in `/status/snapshot`). If the Echo shows no SAM
+   badge, check `curl http://192.168.0.110:8081/status/snapshot` for `sam` and re-apply the three-line hook described in
+   `docs/HANDOFF_boot-to-monitor.md`.
+
+## Facts worth knowing
+
+- samd socket: `/tmp/.SAM_tmp/samd.sock`, JSON `{"cmd":"status"}` via `socat`; log `/tmp/samd.log`. Commands include
+  next, prev, play, ignore, pause, mute, unmute. Do not probe commands on the live MiSTer casually: `mute`/`unmute` really toggle.
+- AmigaVision launches through `games/Amiga/shared/ags_boot` (title written by SAM) and reports back in `ags_current`.
+- The MiSTer's `/media/fat/linux/user-startup.sh` gets rewritten by tools (Monitor setup, SAM, Plex launcher). Check it if a
+  service stops after a reboot.
+- Mac has no PIL/ImageMagick; logo edits were done with small Java programs and `rsvg-convert`. The Mac shell is zsh (no `timeout`).
