@@ -36,8 +36,8 @@ STATUS_TIMEOUT = 1.5       # status runs on every snapshot, so keep it short
 # only after reading its paused state (samd has no set-state commands yet).
 M82_LIST = Path(os.environ.get('SAM_M82_LIST', '/media/fat/Scripts/.MiSTer_SAM/SAM_Gamelists/m82_list.txt'))
 M82_KIOSK = 'm82 game selectable'
-COMMANDS = {'next': 'next', 'prev': 'prev', 'play': 'play', 'ignore': 'ignore'}
-ACTIONS = ('next', 'prev', 'play', 'ignore', 'pause', 'resume')
+COMMANDS = {'next': 'next', 'prev': 'prev', 'play': 'play', 'ignore': 'ignore', 'mute': 'mute', 'unmute': 'unmute'}
+ACTIONS = ('next', 'prev', 'play', 'ignore', 'pause', 'resume', 'mute', 'unmute')
 
 
 def samd(cmd, timeout=STATUS_TIMEOUT):
@@ -201,8 +201,9 @@ def advertised():
         return {'controls': [], 'paused': False}
     paused = bool(data.get('paused', False))
     remaining = max(0, int(data.get('remaining', 0) or 0))
-    result = {'controls': ['next', 'prev', 'play', 'ignore', 'resume' if paused else 'pause'],
-              'paused': paused, 'target': target(data)}
+    muted = bool(data.get('muted', False))
+    result = {'controls': ['next', 'prev', 'play', 'ignore', 'resume' if paused else 'pause', 'unmute' if muted else 'mute'],
+              'paused': paused, 'muted': muted, 'target': target(data)}
     if data.get('mode') == 'm82':
         result['m82'] = m82(data)
     if commercial(data):

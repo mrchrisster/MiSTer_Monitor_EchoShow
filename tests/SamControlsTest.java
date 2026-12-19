@@ -9,6 +9,8 @@ public final class SamControlsTest {
         check(!commands.allows("next", true, true, false));
         commands.add("next"); commands.add("delete");
         check(commands.allows("next", true, true, false));
+        commands.add("mute"); commands.add("unmute");
+        check(commands.allows("mute", true, true, false) && commands.allows("unmute", true, true, false));
         check(!commands.allows("delete", true, true, false));
         check(!commands.allows("next", false, true, false));
         check(!commands.allows("next", true, false, false));

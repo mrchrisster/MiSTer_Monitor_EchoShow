@@ -4,6 +4,8 @@ package org.mistermonitor.echo;
 public final class SamStatus {
     public boolean active;
     public boolean paused;
+    /** samd holds the games silent (its "muted" status). */
+    public boolean muted;
     /** HTTP SAM mode: attract, m82, roulette or video (TV commercial playback). */
     public String mode = "";
     /** The TV commercial samd is playing (mode video): its title, the advertised system and the video file. */
@@ -21,7 +23,7 @@ public final class SamStatus {
     private long receivedAt;
 
     public void clear() {
-        active = false; paused = false; mode = ""; commercialTitle = commercialSystem = commercialPath = target = ""; m82Slots = new String[0]; m82Slot = -1; m82Kiosk = false; total = 0; deadline = serverTime = Double.NaN; remaining = 0;
+        active = false; paused = false; muted = false; mode = ""; commercialTitle = commercialSystem = commercialPath = target = ""; m82Slots = new String[0]; m82Slot = -1; m82Kiosk = false; total = 0; deadline = serverTime = Double.NaN; remaining = 0;
     }
 
     public void update(boolean enabled, double nextGameAt, double timestamp, long monotonicNow) {

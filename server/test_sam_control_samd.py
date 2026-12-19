@@ -39,6 +39,9 @@ def serve(server):
                 reply = {'ok': True, 'data': state}
             elif cmd in ('next', 'prev', 'play', 'ignore'):
                 reply = {'ok': True} if state['active'] else {'ok': False, 'error': 'SAM is not running'}
+            elif cmd in ('mute', 'unmute'):
+                state['muted'] = cmd == 'mute'
+                reply = {'ok': True, 'data': {'muted': state['muted']}}
             elif cmd == 'pause':
                 state['paused'] = not state['paused']
                 reply = {'ok': True}
@@ -68,7 +71,7 @@ def request(action, path=PATH, request_id=None):
 
 
 ad = bridge.advertised()
-check(ad['controls'] == ['next', 'prev', 'play', 'ignore', 'pause'] and ad['paused'] is False, 'advertises running controls')
+check(ad['controls'] == ['next', 'prev', 'play', 'ignore', 'pause', 'mute'] and ad['paused'] is False, 'advertises running controls')
 check(ad['target'] == PATH, 'advertises the game file as the command target')
 check(bridge.owner()['rom_path'] == PATH and bridge.owner()['core'] == 'snes', 'owner from samd')
 
@@ -88,11 +91,21 @@ check(bridge.submit(request('prev', request_id=rid))[0] == 409, 'reused id for a
 
 check(bridge.submit(request('pause'))[0] == 200 and state['paused'], 'pause toggles on')
 ad = bridge.advertised()
-check(ad['controls'][-1] == 'resume' and ad['paused'] and ad['remaining_seconds'] == 87, 'paused advertises resume')
+check('resume' in ad['controls'] and ad['paused'] and ad['remaining_seconds'] == 87, 'paused advertises resume')
 received.clear()
 check(bridge.submit(request('pause')) == (200, {'ok': True}) and state['paused'], 'pause while paused stays paused')
 check('pause' not in received, 'no toggle sent when already paused')
 check(bridge.submit(request('resume'))[0] == 200 and not state['paused'], 'resume toggles off')
+
+# Mute: advertised as the opposite of samd's current state, and both commands pass through.
+state['muted'] = False
+ad = bridge.advertised()
+check('mute' in ad['controls'] and 'unmute' not in ad['controls'] and ad['muted'] is False, 'mute offered while the games are audible')
+state['muted'] = True
+ad = bridge.advertised()
+check('unmute' in ad['controls'] and 'mute' not in ad['controls'] and ad['muted'] is True, 'unmute offered while muted')
+check(bridge.submit(request('unmute'))[0] == 200 and received[-1] == 'unmute' and state['muted'] is False, 'unmute is sent to samd')
+state.pop('muted')
 
 # TV commercials: samd plays a video between games; SAM_state keeps the old game.
 video = work / 'video'

@@ -8,7 +8,7 @@ public final class SamControls {
     private final Set<String> supported = new HashSet<>();
     public static boolean known(String action) {
         return action.equals("next") || action.equals("prev") || action.equals("play") || action.equals("ignore")
-                || action.equals("pause") || action.equals("resume");
+                || action.equals("pause") || action.equals("resume") || action.equals("mute") || action.equals("unmute");
     }
     public void clear() { supported.clear(); }
     public void add(String action) { if (known(action)) supported.add(action); }

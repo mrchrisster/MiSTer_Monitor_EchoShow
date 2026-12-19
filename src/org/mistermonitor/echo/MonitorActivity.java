@@ -97,6 +97,7 @@ public class MonitorActivity extends Activity {
                 snapshot.optDouble("timestamp", Double.NaN), receivedAt);
         sam.setPaused(value.optBoolean("paused", false), value.optDouble("remaining_seconds", Double.NaN), receivedAt);
         sam.setDetails(value.optString("mode", ""), value.optInt("gametimer", 0));
+        sam.muted = sam.active && value.optBoolean("muted", false);
         JSONObject ad = value.optJSONObject("commercial");
         sam.commercialTitle = ad == null ? "" : ad.optString("title", "");
         sam.commercialSystem = ad == null ? "" : ad.optString("system", "");
@@ -818,16 +819,8 @@ public class MonitorActivity extends Activity {
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(88), 1); params.setMargins(dp(4), dp(6), dp(4), 0);
                 line.addView(button, params); samButtons[index] = button;
                 button.setOnClickListener(view -> {
-                    if (index == 3) {
-                        final String selected = identity, base = server; final long selectedSeq = sequence;
-                        new AlertDialog.Builder(this).setTitle("Ignore this game?").setMessage(game + " will be excluded from future attract mode selections.")
-                            .setNegativeButton("Cancel", null).setPositiveButton("Ignore & next", (dialog, which) -> {
-                                if (!selected.equals(identity) || !base.equals(server) || selectedSeq != sequence) {
-                                    android.widget.Toast.makeText(this, "The game changed. Try again.", android.widget.Toast.LENGTH_LONG).show(); return;
-                                }
-                                sendSamCommand("ignore");
-                            }).show();
-                    } else sendSamCommand(index == 0 ? "next" : index == 1 ? "play" : sam.paused ? "resume" : "pause");
+                    if (index == 3) confirmIgnore();
+                    else sendSamCommand(index == 0 ? "next" : index == 1 ? "play" : sam.paused ? "resume" : "pause");
                 });
             }
             panel.addView(line);
@@ -867,6 +860,19 @@ public class MonitorActivity extends Activity {
         if (!sam.target.isEmpty()) return sam.target;
         if (sam.video() && !sam.commercialPath.isEmpty()) return sam.commercialPath;
         return gamePath == null ? "" : gamePath;
+    }
+
+    /** Asks before excluding the current game from future attract mode selections, then sends "ignore". */
+    private void confirmIgnore() {
+        if (!samAllows("ignore")) return;
+        final String selected = identity, base = server; final long selectedSeq = sequence;
+        new AlertDialog.Builder(this).setTitle("Ignore this game?").setMessage(game + " will be excluded from future attract mode selections.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Ignore & next", (dialog, which) -> {
+                if (!selected.equals(identity) || !base.equals(server) || selectedSeq != sequence) {
+                    android.widget.Toast.makeText(this, "The game changed. Try again.", android.widget.Toast.LENGTH_LONG).show(); return;
+                }
+                sendSamCommand("ignore");
+            }).show();
     }
 
     private void sendSamCommand(String action) {
@@ -1340,7 +1346,7 @@ public class MonitorActivity extends Activity {
         /** The M82 front panel's 12 slot lights, after the SAM buttons; the playing slot is lit. */
         private void m82Slots(Canvas c) {
             RectF[] buttons = samButtonRects(true);
-            float left = buttons[2].right + 26, right = consoleLogoRect().left - 22;
+            float left = buttons[buttons.length - 1].right + 26, right = consoleLogoRect().left - 22;
             int n = sam.m82Slots.length;
             float gap = 4, cell = Math.min(26, (right - left - gap * (n - 1)) / n);
             if (cell < 14) return;
@@ -1524,7 +1530,7 @@ public class MonitorActivity extends Activity {
         /** Left edge of the bottom-row timer in the details layout. */
         private float samRowTimerX() {
             RectF logo = samLogoRect(true);
-            return SAM_TIMER_FIRST ? logo.right + 26 : samButtonRects(true)[2].right + 26;
+            return SAM_TIMER_FIRST ? logo.right + 26 : samButtonRects(true)[samButtonRects(true).length - 1].right + 26;
         }
 
         private RectF samLogoRect(boolean details) {
@@ -1570,21 +1576,22 @@ public class MonitorActivity extends Activity {
             if (details && sam.m82()) m82Slots(c);
         }
 
-        /** Actions of the three on-screen SAM buttons, left to right: back, pause/resume, skip. */
+        /** Actions of the on-screen SAM buttons, left to right: back, pause/resume, skip, mute/unmute, ignore. */
         private String[] samButtonActions() {
-            return new String[]{"prev", sam.paused ? "resume" : "pause", "next"};
+            return new String[]{"prev", sam.paused ? "resume" : "pause", "next", sam.muted ? "unmute" : "mute", "ignore"};
         }
 
         /** Round 44 px buttons: in the details layout's bottom row after the SAM logo, else under the SAM timer. */
         private RectF[] samButtonRects(boolean details) {
             RectF logo = samLogoRect(details);
             float size = 44, step = 56;
-            float first = !details ? logo.centerX() - step
+            int count = samButtonActions().length;
+            float first = !details ? logo.centerX() - step * (count - 1) / 2f
                     : SAM_TIMER_FIRST ? logo.right + 26 + samTimerWidth(SystemClock.elapsedRealtime()) + 28 + size / 2
                     : logo.right + 26 + size / 2;
             float centerY = details ? logo.centerY() : logo.bottom + 84;
-            RectF[] rects = new RectF[3];
-            for (int i = 0; i < 3; i++) {
+            RectF[] rects = new RectF[count];
+            for (int i = 0; i < count; i++) {
                 float x = first + i * step;
                 rects[i] = new RectF(x - size / 2, centerY - size / 2, x + size / 2, centerY + size / 2);
             }
@@ -1594,8 +1601,8 @@ public class MonitorActivity extends Activity {
         private void samButtons(Canvas c, boolean details) {
             RectF[] rects = samButtonRects(details);
             String[] actions = samButtonActions();
-            for (int i = 0; i < 3; i++) {
-                boolean enabled = samAllows(actions[i]);
+            for (int i = 0; i < actions.length; i++) {
+                boolean enabled = samAllows(actions[i]) && !(sam.video() && actions[i].equals("ignore"));
                 RectF r = rects[i];
                 paint.setColor(Color.argb(enabled ? 200 : 120, 21, 31, 44));
                 c.drawOval(r, paint);
@@ -1609,6 +1616,22 @@ public class MonitorActivity extends Activity {
                     case "next": // right-pointing triangle + bar
                         p.moveTo(cx - 9, cy - 9); p.lineTo(cx + 6, cy); p.lineTo(cx - 9, cy + 9);
                         c.drawRect(cx + 7, cy - 9, cx + 10, cy + 9, paint); break;
+                    case "mute": case "unmute": { // speaker, with sound waves or a cross when muted
+                        p.moveTo(cx - 12, cy - 4); p.lineTo(cx - 7, cy - 4); p.lineTo(cx, cy - 10); p.lineTo(cx, cy + 10);
+                        p.lineTo(cx - 7, cy + 4); p.lineTo(cx - 12, cy + 4);
+                        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2.5f); paint.setStrokeCap(Paint.Cap.ROUND);
+                        if (actions[i].equals("unmute")) {
+                            c.drawLine(cx + 4, cy - 5, cx + 12, cy + 5, paint); c.drawLine(cx + 12, cy - 5, cx + 4, cy + 5, paint);
+                        } else {
+                            c.drawArc(new RectF(cx - 4, cy - 6, cx + 6, cy + 6), -55, 110, false, paint);
+                            c.drawArc(new RectF(cx - 7, cy - 11, cx + 11, cy + 11), -55, 110, false, paint);
+                        }
+                        paint.setStyle(Paint.Style.FILL); break;
+                    }
+                    case "ignore": // "no entry": a circle with a slash
+                        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2.5f); paint.setStrokeCap(Paint.Cap.ROUND);
+                        c.drawCircle(cx, cy, 9.5f, paint); c.drawLine(cx - 6.5f, cy + 6.5f, cx + 6.5f, cy - 6.5f, paint);
+                        paint.setStyle(Paint.Style.FILL); break;
                     case "pause": // two bars
                         c.drawRect(cx - 8, cy - 9, cx - 3, cy + 9, paint);
                         c.drawRect(cx + 3, cy - 9, cx + 8, cy + 9, paint); break;
@@ -1821,7 +1844,12 @@ public class MonitorActivity extends Activity {
                 boolean detailBadge = !immersiveArtwork && detailsLayout();
                 // Back, pause/resume and skip act on the first tap; disabled ones just swallow it.
                 int button = samButtonAt(x, y, detailBadge);
-                if (button >= 0) { sendSamCommand(samButtonActions()[button]); invalidate(); return true; }
+                if (button >= 0) {
+                    String action = samButtonActions()[button];
+                    if (action.equals("ignore")) { if (!sam.video()) confirmIgnore(); }
+                    else sendSamCommand(action);
+                    invalidate(); return true;
+                }
                 RectF logo = samLogoRect(detailBadge);
                 float timerX = samRowTimerX();
                 boolean hit = detailBadge ? y >= logo.top - 12 && y <= 480 && ((x >= logo.left - 8 && x <= logo.right + 8)
