@@ -24,6 +24,9 @@ and its game is still the previous one. During a commercial sam carries:
   "gametimer": 32, "next_game_at": <samd's start time + the video's length>
 The length is read from the video file's header (AVI avih, MP4 mvhd); when it is
 unknown, next_game_at is null and no countdown is shown.
+Newer samd (main-bc4e247 and later) marks a commercial itself, with "playing": "commercial", the video
+under /tmp/.SAM_tmp/SAMvideos, the advertised system as its plain name and its own "length"; the adapter
+accepts both forms and uses that length when the file's header cannot be read.
 
 M82 (samd mode "m82"): sam carries the kiosk lineup, read from
 SAM_Gamelists/m82_list.txt (12 slots):

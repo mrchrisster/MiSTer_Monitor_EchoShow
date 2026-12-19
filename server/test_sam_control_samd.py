@@ -107,6 +107,15 @@ check(ad['mode'] == 'video' and ad['commercial'] == {'title': 'Croc 2 Back In Ac
 check(ad['gametimer'] == 32 and ad['next_game_at'] == 2032, 'commercial counts down the AVI length')
 check(bridge.submit(request('next', path=str(avi)))[0] == 200, 'skip during a commercial targets the video path')
 
+# Newer samd: playing "commercial", the video outside SAM_VIDEO_DIR, plain system, its own length.
+new = work / 'SAMvideos' / 'GB-Brain playing in Game Boy.mp4'
+new.parent.mkdir()
+state.update(path=str(new), game='Brain playing in Game Boy', system='Nintendo Game Boy', started=6000, playing='commercial', length=110)
+ad = bridge.advertised()
+check(ad['mode'] == 'video' and ad['commercial'] == {'title': 'Brain playing in Game Boy', 'system': 'Nintendo Game Boy', 'path': str(new)},
+      'new samd commercial reported with title, system and path')
+check(ad['gametimer'] == 110 and ad['next_game_at'] == 6110, 'new samd commercial uses samd length when the file is unreadable')
+state.pop('playing'); state.pop('length')
 mp4 = video / 'Bushido Blade.mp4'
 mvhd = struct.pack('>I4sB3xIIII', 32, b'mvhd', 0, 0, 0, 1000, 30500) + bytes(4)
 mp4.write_bytes(struct.pack('>I4s', 16, b'ftyp') + bytes(8) + struct.pack('>I4s', 8 + len(mvhd), b'moov') + mvhd)

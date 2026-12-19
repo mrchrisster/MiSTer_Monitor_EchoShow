@@ -156,7 +156,10 @@ def target(data):
 def commercial(data):
     """samd plays TV commercials between games without touching /tmp/SAM_state."""
     path = str(data.get('path', ''))
-    return path.startswith(VIDEO_DIR) or str(data.get('system', '')).endswith(' commercial')
+    # Newer samd (main-bc4e247 and later) says so itself: playing "commercial", the video under
+    # /tmp/.SAM_tmp/SAMvideos and the advertised system as its plain name.
+    return (data.get('playing') == 'commercial' or path.startswith(VIDEO_DIR)
+            or str(data.get('system', '')).endswith(' commercial'))
 
 
 def _m82_key(name):
@@ -212,6 +215,8 @@ def advertised():
                                 'system': system[:-len(' commercial')] if system.endswith(' commercial') else system,
                                 'path': str(data['path'])}
         length, started = video_length(str(data['path'])), data.get('started')
+        if not length and isinstance(data.get('length'), (int, float)) and data['length'] > 0:
+            length = data['length']  # samd reports the video's length itself
         if length and isinstance(started, (int, float)) and started > 0:
             result['gametimer'] = int(math.ceil(length))
             result['next_game_at'] = int(started) + int(math.ceil(length))
