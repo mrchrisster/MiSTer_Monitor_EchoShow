@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /** One explicit command, no automatic retries and no redirect following. */
 public final class SamControlHttp {
-    public static void send(String base, String action, long seq, String path, Set<HttpURLConnection> connections) throws Exception {
+    public static JSONObject send(String base, String action, long seq, String path, Set<HttpURLConnection> connections) throws Exception {
         if (!SamControls.known(action)) throw new IOException("Unsupported SAM command.");
         JSONObject request = new JSONObject().put("action", action).put("expected_seq", seq)
                 .put("game_path", path).put("request_id", UUID.randomUUID().toString());
@@ -30,6 +30,7 @@ public final class SamControlHttp {
                 while ((size = in.read(buffer)) != -1) { if (out.size() + size > 8192) throw new IOException("Invalid command response."); out.write(buffer, 0, size); }
                 JSONObject response = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
                 if (!response.optBoolean("ok", false)) throw new IOException("SAM did not accept the command.");
+                return response;
             }
         } finally { connections.remove(c); c.disconnect(); }
     }

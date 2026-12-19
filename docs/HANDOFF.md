@@ -8,12 +8,12 @@ since, what is deployed where, and what is open. The older boot-to-monitor notes
 
 | Thing | State |
 |---|---|
-| Repo | `main` = `origin/main` at `0b97d79` ("Add mute and ignore buttons"). Only one branch exists. |
+| Repo | `main` = `origin/main` (volume `−`/`+`, favorite `★`, 3-section SAM bar, enlarged centered console logo). Only one branch exists. |
 | Uncommitted | `AGENTS.md` (untracked): a stale copy of the old `CLAUDE.md`. Not written by us; delete or ignore. |
-| Echo Show | `192.168.0.38:5555`, runs the 0.1.9 build with the mute/ignore buttons (built from `0b97d79`). |
-| MiSTer | `192.168.0.110`, ssh as root. Monitor server on port 8081. samd `main-bc4e247` (changes over time). |
-| Deployed adapter | `server/sam_control_samd.py` at `0b97d79` is on the MiSTer in `/media/fat/Scripts/.config/mister_monitor/`. Backups: `samd-adapter-backup-20261210-092819/` (`.before-m82`, `.before-commercial`, `.before-mute`). |
-| GitHub release `v0.1.9` | Its APK was replaced on 2026-12-19 with the 17 Dec build. It does **not** have the mute/ignore buttons. Re-upload with `gh release upload v0.1.9 ../MiSTer-Monitor-EchoShow-v0.1.9.apk --clobber` after the user agrees (it is a public download). |
+| Echo Show | `192.168.0.38:5555`, runs the 0.1.9 build with the 3-section SAM button bar (game, volume, favorite/ignore) and updated console logo sizing. |
+| MiSTer | `192.168.0.110`, ssh as root. Monitor server on port 8081. `samd` built from `851d8721` (running locally as `main-local`, backed up to `samd.bak-bc4e247`; `MiSTer_SAM` `main` at `4ba701a2`). |
+| Deployed adapter | `server/sam_control_samd.py` (with `volume_down`/`volume_up`/`favorite`) is on the MiSTer in `/media/fat/Scripts/.config/mister_monitor/`. Backups: `samd-adapter-backup-20261210-092819/` (`.before-m82`, `.before-commercial`, `.before-mute`, `.before-volume`). |
+| GitHub release `v0.1.9` | Its APK was replaced on 2026-12-19 with the 17 Dec build. It does **not** have the mute/volume/favorite/ignore buttons or logo sizing update. Re-upload with `gh release upload v0.1.9 ../MiSTer-Monitor-EchoShow-v0.1.9.apk --clobber` after the user agrees (it is a public download). |
 | SAM manual (other repo) | mrchrisster/MiSTer_SAM PR #308 merged: new Echo Show screenshots in `docs/manual/remote-control.md`. |
 
 ## Build and deploy (this Mac)
@@ -25,7 +25,7 @@ adb connect 192.168.0.38:5555
 adb -s 192.168.0.38:5555 install -r ../MiSTer-Monitor-EchoShow-v0.1.9.apk
 adb -s 192.168.0.38:5555 shell am start -n org.mistermonitor.echo/.MonitorActivity
 adb -s 192.168.0.38:5555 exec-out screencap -p > shot.png     # look at it; this is how everything was verified
-python3 server/test_sam_control_samd.py                        # adapter tests (54 checks)
+python3 server/test_sam_control_samd.py                        # adapter tests (59 checks)
 ```
 
 - `build.py` runs all host tests first. APK lands in `~/code/`, not in the repo. Reuse the existing signing key.
@@ -67,9 +67,16 @@ ssh root@192.168.0.110 '/media/fat/Scripts/MiSTer_Monitor.sh restart'
   SAM logo only shows in the centred layout, which only appears if all four detail fields are off (details is the default).
 - **Adapter** (`server/sam_control_samd.py`, deployed): M82 lineup (`m82`), newer-samd commercials
   (`playing == "commercial"`, video under `/tmp/.SAM_tmp/SAMvideos`, plain system name, own `length`), `mute`/`unmute` commands
-  and a `muted` field. `server/README.md` has provenance and the AGPL-3.0 note.
-- **SAM buttons:** back, pause/resume, skip, mute/unmute, ignore (round, 44 px, same row). Ignore asks first and is disabled
-  during commercials. Mute was verified by status only; nobody tapped it on the Echo (it would change the sound).
+  and `muted` field, `volume_down`/`volume_up` commands (`{"cmd":"volume","core":"down"|"up"}`) and `volume` (0..7) field, and `favorite`.
+  `server/README.md` has provenance and the AGPL-3.0 note.
+- **SAM buttons & console logo:** Three spaced sections (44 px round buttons, 8 px inside sections, 32 px between sections):
+  game controls (back, pause/resume, skip), volume controls (`−`, mute/unmute, `+`), and list actions (favorite `★`, ignore `⊘`).
+  Favorite and ignore are disabled during commercials; ignore confirms first; `−`/`+` dim at 0/7 and toast `Volume N/7`; favorite toasts
+  `Added to Favorites`. Console logo sits in a `204×41` slot (`right = 922`, 32 px after ignore), horizontally centered in the slot and
+  vertically centered on `SAM_ROW_Y` (`446`).
+- **MiSTer_SAM (`main` at `4ba701a2`):** Fixed live global mute/unmute during commercials (`playVideo` + `BeforeVideo` using `l.MuteMode()`
+  and MiSTer global mute, verified live on MiSTer), persisted commercial `norepeat` to `/tmp/.SAM_played_videos.json` skipping exhausted
+  systems until the full pool finishes, and mapped 52 new archive MP4s (`cdi_tvc.txt`, 39 Starcade arcade ads, 3 3DO ads, 2 Atari 2600 Star Wars ads).
 - **MiSTer clock:** `/media/fat/linux/timezone` is now America/Whitehorse (old file saved as `timezone.bak-pst`).
 - **Monitor uninstall mishap (2026-12-18):** the user ran `MiSTer_Monitor_uninstall` by accident, which removed the autostart
   line and stopped the server. `bash /media/fat/Scripts/MiSTer_Monitor.sh` (no argument) restored both.
@@ -89,7 +96,7 @@ ssh root@192.168.0.110 '/media/fat/Scripts/MiSTer_Monitor.sh restart'
    releases. No answer yet.
 5. **Unanswered offers:** bottom-row order for M82 (code uses "B"); an Amiga Wikipedia-name column in `res/raw/amiga_titles.tsv`.
 6. **SAM manual screenshots:** menu screenshot is the old one; no commercial or M82 screenshot in the manual yet.
-7. **Not seen live:** mute button tap, ignore button tap, a real MiSTer cold boot (see the boot handoff).
+7. **Not seen live:** ignore button tap, a real MiSTer cold boot (see the boot handoff). Live mute/unmute during commercials was verified on hardware on 2026-12-19.
 8. **Upstream risk:** a Monitor server update drops the local SAM hook (`sam` field in `/status/snapshot`). If the Echo shows no SAM
    badge, check `curl http://192.168.0.110:8081/status/snapshot` for `sam` and re-apply the three-line hook described in
    `docs/HANDOFF_boot-to-monitor.md`.

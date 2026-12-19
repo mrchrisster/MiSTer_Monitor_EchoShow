@@ -11,6 +11,8 @@ public final class SamControlsTest {
         check(commands.allows("next", true, true, false));
         commands.add("mute"); commands.add("unmute");
         check(commands.allows("mute", true, true, false) && commands.allows("unmute", true, true, false));
+        commands.add("volume_down"); commands.add("volume_up"); commands.add("favorite");
+        check(commands.allows("volume_down", true, true, false) && commands.allows("volume_up", true, true, false) && commands.allows("favorite", true, true, false));
         check(!commands.allows("delete", true, true, false));
         check(!commands.allows("next", false, true, false));
         check(!commands.allows("next", true, false, false));

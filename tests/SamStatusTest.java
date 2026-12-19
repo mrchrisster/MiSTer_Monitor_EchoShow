@@ -42,7 +42,7 @@ public final class SamStatusTest {
         check(!sam.active && !sam.hasCountdown(), "Stopped hides all");
         sam.update(true, 1180, Double.NaN, 15000);
         check(sam.active && !sam.hasCountdown(), "Missing timestamp cannot fabricate countdown");
-        sam.clear(); check(!sam.active, "Disconnect/server switch clears state");
+        sam.clear(); check(!sam.active && sam.volume == -1, "Disconnect/server switch clears state");
         System.out.println(count + " SAM timing checks passed.");
     }
 }

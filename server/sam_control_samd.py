@@ -36,17 +36,20 @@ STATUS_TIMEOUT = 1.5       # status runs on every snapshot, so keep it short
 # only after reading its paused state (samd has no set-state commands yet).
 M82_LIST = Path(os.environ.get('SAM_M82_LIST', '/media/fat/Scripts/.MiSTer_SAM/SAM_Gamelists/m82_list.txt'))
 M82_KIOSK = 'm82 game selectable'
-COMMANDS = {'next': 'next', 'prev': 'prev', 'play': 'play', 'ignore': 'ignore', 'mute': 'mute', 'unmute': 'unmute'}
-ACTIONS = ('next', 'prev', 'play', 'ignore', 'pause', 'resume', 'mute', 'unmute')
+COMMANDS = {'next': 'next', 'prev': 'prev', 'play': 'play', 'ignore': 'ignore', 'favorite': 'favorite', 'mute': 'mute', 'unmute': 'unmute'}
+VOLUME_ARGS = {'volume_down': 'down', 'volume_up': 'up'}
+ACTIONS = ('next', 'prev', 'play', 'ignore', 'favorite', 'pause', 'resume', 'mute', 'unmute', 'volume_down', 'volume_up')
 
 
-def samd(cmd, timeout=STATUS_TIMEOUT):
+def samd(cmd, timeout=STATUS_TIMEOUT, **extra):
     """One request to samd. Returns its reply dict; raises OSError/ValueError if samd is down."""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
+    payload = {'cmd': cmd}
+    payload.update(extra)
     try:
         s.connect(SOCKET)
-        s.sendall((json.dumps({'cmd': cmd}) + '\n').encode())
+        s.sendall((json.dumps(payload) + '\n').encode())
         buf = b''
         while not buf.endswith(b'\n'):
             chunk = s.recv(65536)
@@ -202,8 +205,12 @@ def advertised():
     paused = bool(data.get('paused', False))
     remaining = max(0, int(data.get('remaining', 0) or 0))
     muted = bool(data.get('muted', False))
-    result = {'controls': ['next', 'prev', 'play', 'ignore', 'resume' if paused else 'pause', 'unmute' if muted else 'mute'],
-              'paused': paused, 'muted': muted, 'target': target(data)}
+    controls = ['next', 'prev', 'play', 'ignore', 'favorite', 'resume' if paused else 'pause', 'unmute' if muted else 'mute']
+    result = {'controls': controls, 'paused': paused, 'muted': muted, 'target': target(data)}
+    volume = data.get('volume')
+    if type(volume) is int and 0 <= volume <= 7:
+        controls.extend(('volume_down', 'volume_up'))
+        result['volume'] = volume
     if data.get('mode') == 'm82':
         result['m82'] = m82(data)
     if commercial(data):
@@ -337,19 +344,24 @@ def submit(request):
             return 409, {'ok': False, 'error': 'SAM selection changed'}
         action = request['action']
         paused = bool(data.get('paused', False))
+        extra = {}
         if action in ('pause', 'resume'):
             if (action == 'pause') == paused:
                 code, body = 200, {'ok': True}  # already in the requested state
                 journal(request, code, body)
                 return code, body
             cmd = 'pause'  # samd's pause toggles
+        elif action in VOLUME_ARGS:
+            cmd, extra = 'volume', {'core': VOLUME_ARGS[action]}
         else:
             cmd = COMMANDS[action]
         journal(request)  # reserve the id before samd can act on it
         try:
-            reply = samd(cmd, timeout=5)
+            reply = samd(cmd, timeout=5, **extra)
             if reply.get('ok'):
                 code, body = 200, {'ok': True}
+                if isinstance(reply.get('data'), dict) and type(reply['data'].get('volume')) is int:
+                    body['volume'] = reply['data']['volume']
             else:
                 code, body = 409, {'ok': False, 'error': str(reply.get('error') or 'SAM refused the command')[:200]}
         except (OSError, ValueError):

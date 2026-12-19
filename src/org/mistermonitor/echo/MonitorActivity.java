@@ -98,6 +98,7 @@ public class MonitorActivity extends Activity {
         sam.setPaused(value.optBoolean("paused", false), value.optDouble("remaining_seconds", Double.NaN), receivedAt);
         sam.setDetails(value.optString("mode", ""), value.optInt("gametimer", 0));
         sam.muted = sam.active && value.optBoolean("muted", false);
+        sam.volume = sam.active ? value.optInt("volume", -1) : -1;
         JSONObject ad = value.optJSONObject("commercial");
         sam.commercialTitle = ad == null ? "" : ad.optString("title", "");
         sam.commercialSystem = ad == null ? "" : ad.optString("system", "");
@@ -882,20 +883,25 @@ public class MonitorActivity extends Activity {
         controlBusy = true; refreshSamDialog();
         controlWorker.execute(() -> {
             String error = null;
+            int newVolume = -1;
             try {
                 if (!active(epoch) || !base.equals(server) || !selected.equals(identity) || sequence != expectedSeq) throw new IOException("The game changed. Try again.");
-                SamControlHttp.send(base, action, expectedSeq, path, connections);
+                JSONObject reply = SamControlHttp.send(base, action, expectedSeq, path, connections);
+                if (reply != null && reply.has("volume")) newVolume = reply.optInt("volume", -1);
             } catch (Exception failure) {
                 error = failure instanceof java.net.SocketTimeoutException ? "No acknowledgement. Check SAM before trying again." : failure.getMessage();
                 if (error == null) error = "Could not send SAM command.";
             }
             final String result = error;
+            final int reportedVolume = newVolume;
             ui.post(() -> {
                 if (!active(epoch) || !base.equals(server)) return;
                 controlBusy = false; refreshSamDialog();
                 if (result != null) new AlertDialog.Builder(this).setTitle("SAM control").setMessage(result).setPositiveButton("OK", null).show();
                 else {
-                    android.widget.Toast.makeText(this, "Command accepted", android.widget.Toast.LENGTH_SHORT).show();
+                    String toast = reportedVolume >= 0 ? "Volume " + reportedVolume + "/7"
+                            : action.equals("favorite") ? "Added to Favorites" : "Command accepted";
+                    android.widget.Toast.makeText(this, toast, android.widget.Toast.LENGTH_SHORT).show();
                     if ((action.equals("next") || action.equals("play") || action.equals("ignore")) && samDialog != null) samDialog.dismiss();
                 }
                 // Snapshots remain authoritative: never fabricate a pause or transition.
@@ -1239,17 +1245,27 @@ public class MonitorActivity extends Activity {
         /** Where the console logo sits in the detailed layout; it is always shown, even beside the no-cover plate. */
         private RectF consoleLogoRect() {
             loadSystemLogo();
-            // Bottom-right corner, on the row shared with the SAM logo, timer and countdown bar;
-            // its right edge matches the text column's right edge (911).
-            float right = 911, bottom = 469; // same row as the SAM logo, 10 px above the bar
+            // Bottom-right corner, vertically centred on SAM_ROW_Y and spaced 32 px after the
+            // SAM buttons (matching the gaps between button sections).
+            float right = 922, maxW = 204f, maxH = 41f;
+            float slotLeft = right - maxW;
+            if (samRowShown()) {
+                RectF[] buttons = samButtonRects(true);
+                float minLeft = buttons[buttons.length - 1].right + 22;
+                if (slotLeft < minLeft) {
+                    slotLeft = minLeft;
+                    maxW = Math.max(100f, right - slotLeft);
+                }
+            }
+            float slotCenterX = (slotLeft + right) / 2f;
             if (systemLogo == null) {
                 paint.setTextSize(22); paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-                float w = Math.min(150, paint.measureText(core));
-                return new RectF(right - w, bottom - 26, right, bottom);
+                float w = Math.min(maxW, paint.measureText(core));
+                return new RectF(slotCenterX - w / 2f, SAM_ROW_Y - 13, slotCenterX + w / 2f, SAM_ROW_Y + 13);
             }
-            // Capped at 150 px wide so the SAM buttons fit between it and the SAM logo.
-            float factor = Math.min(150f / systemLogo.getWidth(), 44f / systemLogo.getHeight());
-            return new RectF(right - systemLogo.getWidth() * factor, bottom - systemLogo.getHeight() * factor, right, bottom);
+            float factor = Math.min(maxW / systemLogo.getWidth(), maxH / systemLogo.getHeight());
+            float w = systemLogo.getWidth() * factor, h = systemLogo.getHeight() * factor;
+            return new RectF(slotCenterX - w / 2f, SAM_ROW_Y - h / 2f, slotCenterX + w / 2f, SAM_ROW_Y + h / 2f);
         }
 
         /** Title lines that stay clear of the console logo beside them, then use the full column. */
@@ -1530,7 +1546,7 @@ public class MonitorActivity extends Activity {
         /** Left edge of the bottom-row timer in the details layout. */
         private float samRowTimerX() {
             RectF logo = samLogoRect(true);
-            return SAM_TIMER_FIRST ? logo.right + 26 : samButtonRects(true)[samButtonRects(true).length - 1].right + 26;
+            return SAM_TIMER_FIRST ? logo.right + 18 : samButtonRects(true)[samButtonRects(true).length - 1].right + 26;
         }
 
         private RectF samLogoRect(boolean details) {
@@ -1576,23 +1592,32 @@ public class MonitorActivity extends Activity {
             if (details && sam.m82()) m82Slots(c);
         }
 
-        /** Actions of the on-screen SAM buttons, left to right: back, pause/resume, skip, mute/unmute, ignore. */
+        /** Three button sections, left to right: game controls (back, pause/resume, skip), volume (-, mute/unmute, +), list actions (favorite, ignore). */
         private String[] samButtonActions() {
-            return new String[]{"prev", sam.paused ? "resume" : "pause", "next", sam.muted ? "unmute" : "mute", "ignore"};
+            return new String[]{"prev", sam.paused ? "resume" : "pause", "next", "volume_down", sam.muted ? "unmute" : "mute", "volume_up", "favorite", "ignore"};
         }
 
-        /** Round 44 px buttons: in the details layout's bottom row after the SAM logo, else under the SAM timer. */
+        /** Round 44 px buttons in three spaced sections: in the details layout's bottom row, else under the SAM timer. */
         private RectF[] samButtonRects(boolean details) {
             RectF logo = samLogoRect(details);
-            float size = 44, step = 56;
+            float size = 44, step = 52, sectionGap = 24;
             int count = samButtonActions().length;
-            float first = !details ? logo.centerX() - step * (count - 1) / 2f
-                    : SAM_TIMER_FIRST ? logo.right + 26 + samTimerWidth(SystemClock.elapsedRealtime()) + 28 + size / 2
-                    : logo.right + 26 + size / 2;
+            float[] offsets = new float[count];
+            float cursor = 0;
+            for (int i = 0; i < count; i++) {
+                if (i == 3 || i == 6) cursor += sectionGap;
+                offsets[i] = cursor;
+                cursor += step;
+            }
+            float span = offsets[count - 1];
+            float timerW = details && SAM_TIMER_FIRST ? samTimerWidth(SystemClock.elapsedRealtime()) : 0;
+            float first = !details ? Math.min(logo.centerX() - span / 2f, 936 - size / 2 - span)
+                    : SAM_TIMER_FIRST ? logo.right + (timerW > 0 ? 18 + timerW + 20 : 22) + size / 2
+                    : logo.right + 22 + size / 2;
             float centerY = details ? logo.centerY() : logo.bottom + 84;
             RectF[] rects = new RectF[count];
             for (int i = 0; i < count; i++) {
-                float x = first + i * step;
+                float x = first + offsets[i];
                 rects[i] = new RectF(x - size / 2, centerY - size / 2, x + size / 2, centerY + size / 2);
             }
             return rects;
@@ -1602,7 +1627,10 @@ public class MonitorActivity extends Activity {
             RectF[] rects = samButtonRects(details);
             String[] actions = samButtonActions();
             for (int i = 0; i < actions.length; i++) {
-                boolean enabled = samAllows(actions[i]) && !(sam.video() && actions[i].equals("ignore"));
+                boolean enabled = samAllows(actions[i])
+                        && !(sam.video() && (actions[i].equals("ignore") || actions[i].equals("favorite")))
+                        && !(sam.volume == 0 && actions[i].equals("volume_down"))
+                        && !(sam.volume == 7 && actions[i].equals("volume_up"));
                 RectF r = rects[i];
                 paint.setColor(Color.argb(enabled ? 200 : 120, 21, 31, 44));
                 c.drawOval(r, paint);
@@ -1616,6 +1644,14 @@ public class MonitorActivity extends Activity {
                     case "next": // right-pointing triangle + bar
                         p.moveTo(cx - 9, cy - 9); p.lineTo(cx + 6, cy); p.lineTo(cx - 9, cy + 9);
                         c.drawRect(cx + 7, cy - 9, cx + 10, cy + 9, paint); break;
+                    case "volume_down": // minus bar
+                        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3f); paint.setStrokeCap(Paint.Cap.ROUND);
+                        c.drawLine(cx - 8, cy, cx + 8, cy, paint);
+                        paint.setStyle(Paint.Style.FILL); break;
+                    case "volume_up": // plus sign
+                        paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(3f); paint.setStrokeCap(Paint.Cap.ROUND);
+                        c.drawLine(cx - 8, cy, cx + 8, cy, paint); c.drawLine(cx, cy - 8, cx, cy + 8, paint);
+                        paint.setStyle(Paint.Style.FILL); break;
                     case "mute": case "unmute": { // speaker, with sound waves or a cross when muted
                         p.moveTo(cx - 12, cy - 4); p.lineTo(cx - 7, cy - 4); p.lineTo(cx, cy - 10); p.lineTo(cx, cy + 10);
                         p.lineTo(cx - 7, cy + 4); p.lineTo(cx - 12, cy + 4);
@@ -1628,6 +1664,14 @@ public class MonitorActivity extends Activity {
                         }
                         paint.setStyle(Paint.Style.FILL); break;
                     }
+                    case "favorite": // five-point star
+                        for (int k = 0; k < 10; k++) {
+                            double angle = Math.toRadians(-90 + k * 36);
+                            float rad = (k % 2 == 0) ? 11f : 4.6f;
+                            float sx = cx + (float) (Math.cos(angle) * rad), sy = cy + (float) (Math.sin(angle) * rad);
+                            if (k == 0) p.moveTo(sx, sy); else p.lineTo(sx, sy);
+                        }
+                        break;
                     case "ignore": // "no entry": a circle with a slash
                         paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(2.5f); paint.setStrokeCap(Paint.Cap.ROUND);
                         c.drawCircle(cx, cy, 9.5f, paint); c.drawLine(cx - 6.5f, cy + 6.5f, cx + 6.5f, cy - 6.5f, paint);
@@ -1646,7 +1690,7 @@ public class MonitorActivity extends Activity {
         private int samButtonAt(float x, float y, boolean details) {
             RectF[] rects = samButtonRects(details);
             for (int i = 0; i < rects.length; i++)
-                if (x >= rects[i].left - 6 && x <= rects[i].right + 6 && y >= rects[i].top - 8 && y <= rects[i].bottom + 8) return i;
+                if (x >= rects[i].left - 3 && x <= rects[i].right + 3 && y >= rects[i].top - 8 && y <= rects[i].bottom + 8) return i;
             return -1;
         }
 
@@ -1847,7 +1891,8 @@ public class MonitorActivity extends Activity {
                 if (button >= 0) {
                     String action = samButtonActions()[button];
                     if (action.equals("ignore")) { if (!sam.video()) confirmIgnore(); }
-                    else sendSamCommand(action);
+                    else if (action.equals("favorite")) { if (!sam.video()) sendSamCommand("favorite"); }
+                    else if (!((action.equals("volume_down") && sam.volume == 0) || (action.equals("volume_up") && sam.volume == 7))) sendSamCommand(action);
                     invalidate(); return true;
                 }
                 RectF logo = samLogoRect(detailBadge);

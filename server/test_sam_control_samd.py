@@ -37,11 +37,22 @@ def serve(server):
             cmd = request['cmd']
             if cmd == 'status':
                 reply = {'ok': True, 'data': state}
-            elif cmd in ('next', 'prev', 'play', 'ignore'):
+            elif cmd in ('next', 'prev', 'play', 'ignore', 'favorite'):
                 reply = {'ok': True} if state['active'] else {'ok': False, 'error': 'SAM is not running'}
             elif cmd in ('mute', 'unmute'):
                 state['muted'] = cmd == 'mute'
                 reply = {'ok': True, 'data': {'muted': state['muted']}}
+            elif cmd == 'volume':
+                cur = state.get('volume', 7)
+                arg = request.get('core')
+                if arg == 'up':
+                    state['volume'] = min(7, cur + 1)
+                    reply = {'ok': True, 'data': {'volume': state['volume']}}
+                elif arg == 'down':
+                    state['volume'] = max(0, cur - 1)
+                    reply = {'ok': True, 'data': {'volume': state['volume']}}
+                else:
+                    reply = {'ok': False, 'error': 'bad volume'}
             elif cmd == 'pause':
                 state['paused'] = not state['paused']
                 reply = {'ok': True}
@@ -71,11 +82,11 @@ def request(action, path=PATH, request_id=None):
 
 
 ad = bridge.advertised()
-check(ad['controls'] == ['next', 'prev', 'play', 'ignore', 'pause', 'mute'] and ad['paused'] is False, 'advertises running controls')
+check(ad['controls'] == ['next', 'prev', 'play', 'ignore', 'favorite', 'pause', 'mute'] and ad['paused'] is False, 'advertises running controls')
 check(ad['target'] == PATH, 'advertises the game file as the command target')
 check(bridge.owner()['rom_path'] == PATH and bridge.owner()['core'] == 'snes', 'owner from samd')
 
-for action in ('next', 'prev', 'play', 'ignore'):
+for action in ('next', 'prev', 'play', 'ignore', 'favorite'):
     received.clear()
     check(bridge.submit(request(action)) == (200, {'ok': True}), action + ' accepted')
     check(received == ['status', action], action + ' sends one samd command')
@@ -106,6 +117,14 @@ ad = bridge.advertised()
 check('unmute' in ad['controls'] and 'mute' not in ad['controls'] and ad['muted'] is True, 'unmute offered while muted')
 check(bridge.submit(request('unmute'))[0] == 200 and received[-1] == 'unmute' and state['muted'] is False, 'unmute is sent to samd')
 state.pop('muted')
+
+# Volume: advertised with current level 0..7, and down/up send samd volume commands.
+state['volume'] = 5
+ad = bridge.advertised()
+check('volume_down' in ad['controls'] and 'volume_up' in ad['controls'] and ad['volume'] == 5, 'volume controls advertised with level')
+check(bridge.submit(request('volume_down')) == (200, {'ok': True, 'volume': 4}) and state['volume'] == 4, 'volume_down lowers volume')
+check(bridge.submit(request('volume_up')) == (200, {'ok': True, 'volume': 5}) and state['volume'] == 5, 'volume_up raises volume')
+state.pop('volume')
 
 # TV commercials: samd plays a video between games; SAM_state keeps the old game.
 video = work / 'video'
